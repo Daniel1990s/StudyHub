@@ -1,0 +1,619 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  Building2,
+  Check,
+  FileText,
+  Flag,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Users,
+  X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Select } from '@/components/ui/select';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  callApproveRegistration,
+  callAssignProjectLeader,
+  callAssignSchoolAdmin,
+  callCreateSchool,
+  callReactivateUser,
+  callRejectRegistration,
+  callReviewReport,
+  callRevokeProjectLeader,
+  callSuspendUser,
+  callUpdatePlatformSettings,
+  callUpdateSchool,
+  fetchAdminUsers,
+  fetchAllSchools,
+  fetchAuditLogs,
+  fetchPlatformOverviewStats,
+  fetchPlatformSettings,
+  fetchRegistrationRequests,
+  fetchReports,
+} from '@/services/adminService';
+import { formatDateTime } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import { ROLE_LABELS } from '@/constants/roles';
+import type { PlatformSettings } from '@/types';
+
+export function SuperAdminDashboardPage() {
+  const qc = useQueryClient();
+  const [userSearch, setUserSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [schoolName, setSchoolName] = useState('');
+  const [schoolSlug, setSchoolSlug] = useState('');
+  const [schoolLocation, setSchoolLocation] = useState('');
+  const [creatingSchool, setCreatingSchool] = useState(false);
+
+  const statsQuery = useQuery({ queryKey: ['admin-stats'], queryFn: () => fetchPlatformOverviewStats() });
+  const requestsQuery = useQuery({ queryKey: ['admin-requests'], queryFn: () => fetchRegistrationRequests() });
+  const usersQuery = useQuery({ queryKey: ['admin-users'], queryFn: () => fetchAdminUsers() });
+  const schoolsQuery = useQuery({ queryKey: ['admin-schools'], queryFn: fetchAllSchools });
+  const reportsQuery = useQuery({ queryKey: ['admin-reports'], queryFn: () => fetchReports() });
+  const auditQuery = useQuery({ queryKey: ['admin-audit'], queryFn: () => fetchAuditLogs() });
+  const settingsQuery = useQuery({ queryKey: ['platform-settings'], queryFn: fetchPlatformSettings });
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-stats'] });
+    void qc.invalidateQueries({ queryKey: ['admin-requests'] });
+    void qc.invalidateQueries({ queryKey: ['admin-users'] });
+    void qc.invalidateQueries({ queryKey: ['admin-schools'] });
+    void qc.invalidateQueries({ queryKey: ['admin-reports'] });
+    void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+  };
+
+  const handleApprove = async (uid: string) => {
+    try {
+      await callApproveRegistration(uid);
+      toast.success('Registration approved.');
+      invalidateAll();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleReject = async (uid: string) => {
+    const note = window.prompt('Optional rejection reason:') ?? '';
+    try {
+      await callRejectRegistration(uid, note);
+      toast.success('Registration rejected.');
+      invalidateAll();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleCreateSchool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schoolName.trim() || !schoolSlug.trim()) return;
+    setCreatingSchool(true);
+    try {
+      await callCreateSchool({
+        name: schoolName.trim(),
+        slug: schoolSlug.trim().toLowerCase(),
+        location: schoolLocation.trim(),
+      });
+      toast.success('School created.');
+      setSchoolName('');
+      setSchoolSlug('');
+      setSchoolLocation('');
+      invalidateAll();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setCreatingSchool(false);
+    }
+  };
+
+  const handleSaveSettings = async (next: PlatformSettings) => {
+    try {
+      await callUpdatePlatformSettings(next);
+      toast.success('Platform settings saved.');
+      void qc.invalidateQueries({ queryKey: ['platform-settings'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const stats = statsQuery.data;
+  const chartData = stats
+    ? [
+        { name: 'Users', count: stats.totalUsers },
+        { name: 'Approved', count: stats.approvedStudents },
+        { name: 'Pending', count: stats.pendingRegistrations },
+        { name: 'Projects', count: stats.activeProjects },
+        { name: 'Groups', count: stats.studyGroups },
+        { name: 'Resources', count: stats.resourcesUploaded },
+      ]
+    : [];
+
+  const filteredUsers = (usersQuery.data ?? []).filter((u) => {
+    const matchesSearch =
+      !userSearch.trim() ||
+      u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
+      (u.email ?? '').toLowerCase().includes(userSearch.toLowerCase());
+    const matchesRole = roleFilter === 'all' || u.role === roleFilter;
+    return matchesSearch && matchesRole;
+  });
+
+  return (
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider">
+              <ShieldCheck className="h-4 w-4" />
+              Platform Authority
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">Super Admin Dashboard</h1>
+          </div>
+        </div>
+
+        <Tabs defaultValue="overview">
+          <TabsList>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="approvals">Registrations</TabsTrigger>
+            <TabsTrigger value="schools">Schools</TabsTrigger>
+            <TabsTrigger value="users">Users & Roles</TabsTrigger>
+            <TabsTrigger value="moderation">Moderation</TabsTrigger>
+            <TabsTrigger value="audit">Audit Logs</TabsTrigger>
+            <TabsTrigger value="settings">Platform Settings</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview" className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { label: 'Total Users', value: stats?.totalUsers ?? 0 },
+                { label: 'Approved Students', value: stats?.approvedStudents ?? 0 },
+                { label: 'Pending Approvals', value: stats?.pendingRegistrations ?? 0 },
+                { label: 'Schools', value: stats?.totalSchools ?? 0 },
+                { label: 'Active Projects', value: stats?.activeProjects ?? 0 },
+                { label: 'Study Groups', value: stats?.studyGroups ?? 0 },
+                { label: 'Resources', value: stats?.resourcesUploaded ?? 0 },
+                { label: 'Open Reports', value: stats?.openReports ?? 0 },
+              ].map((kpi) => (
+                <Card key={kpi.label}>
+                  <CardHeader className="pb-2">
+                    <CardDescription>{kpi.label}</CardDescription>
+                    <CardTitle className="text-2xl">{kpi.value}</CardTitle>
+                  </CardHeader>
+                </Card>
+              ))}
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Platform Activity Breakdown</CardTitle>
+                <CardDescription>Live counts across Firestore collections</CardDescription>
+              </CardHeader>
+              <CardContent className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+                    <XAxis dataKey="name" fontSize={12} />
+                    <YAxis fontSize={12} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="approvals" className="space-y-4">
+            {(requestsQuery.data ?? []).length === 0 ? (
+              <EmptyState
+                icon={UserCheck}
+                title="No registration requests"
+                description="Pending and reviewed student applications will appear here."
+              />
+            ) : (
+              <div className="grid gap-3">
+                {(requestsQuery.data ?? []).map((req) => (
+                  <Card key={req.id}>
+                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">{req.fullName}</span>
+                          <Badge
+                            variant={
+                              req.status === 'approved'
+                                ? 'success'
+                                : req.status === 'rejected'
+                                  ? 'destructive'
+                                  : 'warning'
+                            }
+                          >
+                            {req.status}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {req.email} · {req.schoolName || req.schoolId} · {req.grade} · Submitted{' '}
+                          {formatDateTime(req.submittedAt)}
+                        </p>
+                      </div>
+                      {req.status === 'pending' && (
+                        <div className="flex items-center gap-2">
+                          <Button size="sm" onClick={() => void handleApprove(req.uid)}>
+                            <Check className="h-4 w-4" />
+                            Approve
+                          </Button>
+                          <Button size="sm" variant="destructive" onClick={() => void handleReject(req.uid)}>
+                            <X className="h-4 w-4" />
+                            Reject
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="schools" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Register a New School</CardTitle>
+                <CardDescription>Create a verified school space for students and School Admins.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleCreateSchool} className="grid gap-4 sm:grid-cols-4 items-end">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="schoolName">School name</Label>
+                    <Input
+                      id="schoolName"
+                      placeholder="Oakridge High School"
+                      value={schoolName}
+                      onChange={(e) => {
+                        setSchoolName(e.target.value);
+                        if (!schoolSlug) {
+                          setSchoolSlug(
+                            e.target.value
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-')
+                              .replace(/(^-|-$)/g, '')
+                          );
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="schoolSlug">URL Slug</Label>
+                    <Input
+                      id="schoolSlug"
+                      placeholder="oakridge-high"
+                      value={schoolSlug}
+                      onChange={(e) => setSchoolSlug(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="schoolLoc">Location</Label>
+                    <Input
+                      id="schoolLoc"
+                      placeholder="Boston, MA"
+                      value={schoolLocation}
+                      onChange={(e) => setSchoolLocation(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" disabled={creatingSchool}>
+                    <Plus className="h-4 w-4" />
+                    Add school
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(schoolsQuery.data ?? []).map((school) => (
+                <Card key={school.id}>
+                  <CardContent className="flex items-center justify-between p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <Building2 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="font-semibold">{school.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          /{school.slug} {school.location ? `· ${school.location}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          await callUpdateSchool({
+                            schoolId: school.id,
+                            status: school.status === 'active' ? 'inactive' : 'active',
+                          });
+                          toast.success('School status updated.');
+                          invalidateAll();
+                        } catch (err) {
+                          toast.error(getFriendlyErrorMessage(err));
+                        }
+                      }}
+                    >
+                      {school.status === 'active' ? 'Deactivate' : 'Activate'}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="users" className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Input
+                placeholder="Search users by name or email..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                className="sm:max-w-xs"
+              />
+              <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="sm:max-w-xs">
+                <option value="all">All roles</option>
+                <option value="student">Students</option>
+                <option value="project_leader">Project Leaders</option>
+                <option value="school_admin">School Admins</option>
+                <option value="super_admin">Super Admin</option>
+              </Select>
+            </div>
+
+            {filteredUsers.length === 0 ? (
+              <EmptyState icon={Users} title="No matching users" description="Adjust your search or role filter." />
+            ) : (
+              <div className="grid gap-3">
+                {filteredUsers.map((u) => (
+                  <Card key={u.uid}>
+                    <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{u.fullName}</span>
+                          <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
+                          <Badge variant={u.accountStatus === 'approved' ? 'success' : 'warning'}>
+                            {u.accountStatus}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {u.email} · {u.schoolName || u.schoolId}
+                        </p>
+                      </div>
+                      {u.role !== 'super_admin' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {u.role === 'student' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void callAssignProjectLeader(u.uid)
+                                  .then(() => {
+                                    toast.success('Project Leader assigned.');
+                                    invalidateAll();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              Make Project Leader
+                            </Button>
+                          )}
+                          {u.role === 'project_leader' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void callRevokeProjectLeader(u.uid)
+                                  .then(() => {
+                                    toast.success('Project Leader revoked.');
+                                    invalidateAll();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              Revoke Leader
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void callAssignSchoolAdmin(u.uid, u.schoolId, u.role === 'school_admin')
+                                .then(() => {
+                                  toast.success('School Admin role updated.');
+                                  invalidateAll();
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            {u.role === 'school_admin' ? 'Revoke School Admin' : 'Make School Admin'}
+                          </Button>
+                          {u.accountStatus === 'suspended' ? (
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                void callReactivateUser(u.uid)
+                                  .then(() => {
+                                    toast.success('User reactivated.');
+                                    invalidateAll();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              Reactivate
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() =>
+                                void callSuspendUser(u.uid, 'Suspended by Super Admin')
+                                  .then(() => {
+                                    toast.success('User suspended.');
+                                    invalidateAll();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              <UserX className="h-4 w-4" />
+                              Suspend
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="moderation" className="space-y-3">
+            {(reportsQuery.data ?? []).length === 0 ? (
+              <EmptyState icon={Flag} title="No reports" description="Moderation queue is currently clear." />
+            ) : (
+              (reportsQuery.data ?? []).map((rep) => (
+                <Card key={rep.id}>
+                  <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={rep.status === 'open' ? 'warning' : 'secondary'}>{rep.status}</Badge>
+                        <span className="font-semibold capitalize">
+                          {rep.targetType} · {rep.reason}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {rep.description || 'No extra details'} · {formatDateTime(rep.createdAt)}
+                      </p>
+                    </div>
+                    {rep.status === 'open' && (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void callReviewReport(rep.id, 'dismiss')
+                              .then(() => {
+                                toast.success('Report dismissed.');
+                                invalidateAll();
+                              })
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                          }
+                        >
+                          Dismiss
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() =>
+                            void callReviewReport(rep.id, 'remove_content')
+                              .then(() => {
+                                toast.success('Content removed.');
+                                invalidateAll();
+                              })
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                          }
+                        >
+                          <ShieldAlert className="h-4 w-4" />
+                          Remove Content
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </TabsContent>
+
+          <TabsContent value="audit" className="space-y-3">
+            {(auditQuery.data ?? []).length === 0 ? (
+              <EmptyState icon={FileText} title="No audit logs yet" description="Sensitive administrative actions are logged here." />
+            ) : (
+              (auditQuery.data ?? []).map((log) => (
+                <Card key={log.id}>
+                  <CardContent className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between text-sm">
+                    <div>
+                      <span className="font-semibold">{log.action}</span>{' '}
+                      <span className="text-muted-foreground">
+                        on {log.targetType} ({log.targetId})
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Actor: {log.actorId} · {formatDateTime(log.createdAt)}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </TabsContent>
+
+          <TabsContent value="settings">
+            {settingsQuery.data && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Platform Settings</CardTitle>
+                  <CardDescription>Control registration, maintenance mode, and platform feature flags.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-sm">Allow New Student Registrations</p>
+                      <p className="text-xs text-muted-foreground">Pause or resume public registration form.</p>
+                    </div>
+                    <Switch
+                      checked={settingsQuery.data.registrationEnabled}
+                      onCheckedChange={(checked) =>
+                        void handleSaveSettings({ ...settingsQuery.data!, registrationEnabled: checked })
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-sm">Maintenance Mode</p>
+                      <p className="text-xs text-muted-foreground">Display maintenance notice to non-admin users.</p>
+                    </div>
+                    <Switch
+                      checked={settingsQuery.data.maintenanceMode}
+                      onCheckedChange={(checked) =>
+                        void handleSaveSettings({ ...settingsQuery.data!, maintenanceMode: checked })
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-sm">Global Community Feed</p>
+                      <p className="text-xs text-muted-foreground">Enable cross-school global discussions.</p>
+                    </div>
+                    <Switch
+                      checked={settingsQuery.data.featureFlags.globalCommunity}
+                      onCheckedChange={(checked) =>
+                        void handleSaveSettings({
+                          ...settingsQuery.data!,
+                          featureFlags: { ...settingsQuery.data!.featureFlags, globalCommunity: checked },
+                        })
+                      }
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </AppLayout>
+  );
+}

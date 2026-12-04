@@ -1,0 +1,64 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isApproved() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.accountStatus == 'approved';
+    }
+
+    function isAllowedResourceType() {
+      return request.resource.contentType.matches(
+        'application/pdf|text/plain|image/png|image/jpeg|image/webp|application/vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|presentationml\\.presentation|spreadsheetml\\.sheet)'
+      );
+    }
+
+    function isAllowedImageType() {
+      return request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    // Profile avatars: user can upload their own avatar up to 5 MB
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.size <= 5 * 1024 * 1024
+        && isAllowedImageType();
+    }
+
+    // Post attachments: approved users only, max 15 MB
+    match /posts/{userId}/{fileName} {
+      allow read: if isApproved();
+      allow write: if isApproved()
+        && request.auth.uid == userId
+        && request.resource.size <= 15 * 1024 * 1024
+        && (isAllowedImageType() || request.resource.contentType == 'application/pdf' || request.resource.contentType == 'text/plain');
+    }
+
+    // Learning resources: approved users only, strict MIME & 20 MB limit
+    match /resources/{userId}/{fileName} {
+      allow read: if isApproved();
+      allow write: if isApproved()
+        && request.auth.uid == userId
+        && request.resource.size <= 20 * 1024 * 1024
+        && isAllowedResourceType();
+    }
+
+    // Direct/Group message attachments: approved users only, max 15 MB
+    match /messages/{conversationId}/{fileName} {
+      allow read: if isApproved();
+      allow write: if isApproved()
+        && request.resource.size <= 15 * 1024 * 1024
+        && isAllowedResourceType();
+    }
+
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

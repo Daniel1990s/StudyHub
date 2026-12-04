@@ -1,0 +1,203 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FolderKanban, Loader2, Plus, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { useAuth } from '@/app/providers/AuthProvider';
+import { canCreateProjects } from '@/constants/roles';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { callCreateProject, fetchVisibleProjects } from '@/services/collaborationService';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+
+export function ProjectsPage() {
+  const { profile, role } = useAuth();
+  const qc = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [open, setOpen] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('Academic');
+  const [subject, setSubject] = useState('');
+  const [visibility, setVisibility] = useState<'global' | 'school' | 'private'>('global');
+  const [creating, setCreating] = useState(false);
+
+  const projectsQuery = useQuery({
+    queryKey: ['projects', profile?.schoolId],
+    queryFn: () => fetchVisibleProjects(profile?.schoolId),
+  });
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !description.trim() || !subject.trim()) return;
+    setCreating(true);
+    try {
+      await callCreateProject({
+        title: title.trim(),
+        description: description.trim(),
+        category,
+        subject: subject.trim(),
+        visibility,
+      });
+      toast.success('Project created!');
+      setOpen(false);
+      setTitle('');
+      setDescription('');
+      setSubject('');
+      void qc.invalidateQueries({ queryKey: ['projects'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const filtered = (projectsQuery.data ?? []).filter((p) => {
+    const matchesSearch =
+      !search.trim() ||
+      p.title.toLowerCase().includes(search.toLowerCase()) ||
+      p.subject.toLowerCase().includes(search.toLowerCase());
+    const matchesCat = categoryFilter === 'all' || p.category === categoryFilter;
+    return matchesSearch && matchesCat;
+  });
+
+  return (
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
+            <p className="text-sm text-muted-foreground">
+              Collaborate on academic and student-led projects with Kanban task boards.
+            </p>
+          </div>
+          {canCreateProjects(role) && (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4" />
+                  Create Project
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create New Project</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleCreate} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="projTitle">Title</Label>
+                    <Input id="projTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="projCat">Category</Label>
+                      <Select id="projCat" value={category} onChange={(e) => setCategory(e.target.value)}>
+                        <option value="Academic">Academic</option>
+                        <option value="Engineering">Engineering</option>
+                        <option value="Science">Science</option>
+                        <option value="Community">Community</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="projSub">Subject</Label>
+                      <Input id="projSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="projVis">Visibility</Label>
+                    <Select
+                      id="projVis"
+                      value={visibility}
+                      onChange={(e) => setVisibility(e.target.value as 'global' | 'school' | 'private')}
+                    >
+                      <option value="global">Global (All schools)</option>
+                      <option value="school">My School only</option>
+                      <option value="private">Private (Invite only)</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="projDesc">Description</Label>
+                    <Textarea
+                      id="projDesc"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={creating}>
+                    {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Create Project
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Input
+            placeholder="Search projects by title or subject..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="sm:max-w-xs"
+          />
+          <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sm:max-w-xs">
+            <option value="all">All categories</option>
+            <option value="Academic">Academic</option>
+            <option value="Engineering">Engineering</option>
+            <option value="Science">Science</option>
+            <option value="Community">Community</option>
+          </Select>
+        </div>
+
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={FolderKanban}
+            title="No projects found"
+            description={
+              canCreateProjects(role)
+                ? 'Create your first project to start organizing tasks and collaborators.'
+                : 'Projects created by Project Leaders will appear here.'
+            }
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((p) => (
+              <Card key={p.id} className="flex flex-col justify-between">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="secondary">{p.category}</Badge>
+                    <Badge variant="outline" className="capitalize">
+                      {p.visibility}
+                    </Badge>
+                  </div>
+                  <CardTitle className="mt-2">{p.title}</CardTitle>
+                  <CardDescription className="line-clamp-2">{p.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex items-center justify-between pt-2 border-t border-border">
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Users className="h-3.5 w-3.5" />
+                    {p.memberCount ?? 1} members
+                  </span>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link to={`/app/projects/${p.id}`}>Open Board</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}

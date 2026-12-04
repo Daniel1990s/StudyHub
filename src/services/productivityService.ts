@@ -1,0 +1,232 @@
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
+} from 'firebase/firestore';
+import { requireDb } from '@/lib/firebase/config';
+import type {
+  Announcement,
+  CalendarEvent,
+  LearningResource,
+  Poll,
+  Post,
+  Project,
+  School,
+  StudyGroup,
+  UserProfile,
+  VisibilityScope,
+} from '@/types';
+
+// Calendar & Events
+export async function fetchCalendarEvents(schoolId?: string): Promise<CalendarEvent[]> {
+  const db = requireDb();
+  const snap = await getDocs(query(collection(db, 'events'), orderBy('startAt', 'asc'), limit(100)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as CalendarEvent)
+    .filter((ev) => ev.scope === 'global' || ev.scope === 'personal' || (schoolId && ev.schoolId === schoolId));
+}
+
+export async function createCalendarEvent(params: {
+  title: string;
+  description?: string;
+  eventType: CalendarEvent['eventType'];
+  startAt: string;
+  endAt?: string;
+  scope: CalendarEvent['scope'];
+  schoolId?: string;
+  createdBy: string;
+}) {
+  const db = requireDb();
+  await addDoc(collection(db, 'events'), {
+    title: params.title,
+    description: params.description ?? '',
+    eventType: params.eventType,
+    startAt: new Date(params.startAt),
+    endAt: params.endAt ? new Date(params.endAt) : null,
+    scope: params.scope,
+    schoolId: params.schoolId ?? null,
+    createdBy: params.createdBy,
+    createdAt: serverTimestamp(),
+  });
+}
+
+// Announcements
+export async function fetchAnnouncements(schoolId?: string): Promise<Announcement[]> {
+  const db = requireDb();
+  const globalSnap = await getDocs(
+    query(collection(db, 'announcements'), where('scope', '==', 'global'), orderBy('createdAt', 'desc'), limit(20))
+  );
+  const items = globalSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Announcement);
+  if (schoolId) {
+    const schoolSnap = await getDocs(
+      query(
+        collection(db, 'announcements'),
+        where('scope', '==', 'school'),
+        where('schoolId', '==', schoolId),
+        orderBy('createdAt', 'desc'),
+        limit(20)
+      )
+    );
+    items.push(...schoolSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Announcement));
+  }
+  return items;
+}
+
+export async function createAnnouncement(params: {
+  title: string;
+  content: string;
+  scope: VisibilityScope;
+  schoolId?: string;
+  authorId: string;
+  authorName: string;
+  priority: 'normal' | 'important' | 'urgent';
+}) {
+  const db = requireDb();
+  await addDoc(collection(db, 'announcements'), {
+    ...params,
+    createdAt: serverTimestamp(),
+  });
+}
+
+// Polls
+export async function fetchPolls(schoolId?: string): Promise<Poll[]> {
+  const db = requireDb();
+  const snap = await getDocs(query(collection(db, 'polls'), orderBy('createdAt', 'desc'), limit(30)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as Poll)
+    .filter((p) => p.scope === 'global' || (schoolId && p.schoolId === schoolId));
+}
+
+export async function createPoll(params: {
+  title: string;
+  description?: string;
+  optionLabels: string[];
+  allowMultiple: boolean;
+  scope: VisibilityScope;
+  schoolId?: string;
+  authorId: string;
+  closesAt?: string;
+}) {
+  const db = requireDb();
+  await addDoc(collection(db, 'polls'), {
+    title: params.title,
+    description: params.description ?? '',
+    options: params.optionLabels.map((label, idx) => ({ id: `opt_${idx}`, label, votesCount: 0 })),
+    allowMultiple: params.allowMultiple,
+    scope: params.scope,
+    schoolId: params.schoolId ?? null,
+    authorId: params.authorId,
+    closesAt: params.closesAt ? new Date(params.closesAt) : null,
+    closed: false,
+    totalVotes: 0,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function voteInPoll(pollId: string, userId: string, selectedOptionIds: string[]) {
+  const db = requireDb();
+  const pollRef = doc(db, 'polls', pollId);
+  const voteRef = doc(db, 'polls', pollId, 'votes', userId);
+
+  await runTransaction(db, async (tx) => {
+    const existingVote = await tx.get(voteRef);
+    if (existingVote.exists()) {
+      throw new Error('You have already voted in this poll.');
+    }
+    const pollSnap = await tx.get(pollRef);
+    if (!pollSnap.exists()) {
+      throw new Error('Poll not found.');
+    }
+    const poll = pollSnap.data() as Poll;
+    if (poll.closed) {
+      throw new Error('This poll is closed.');
+    }
+
+    const updatedOptions = poll.options.map((opt) =>
+      selectedOptionIds.includes(opt.id) ? { ...opt, votesCount: (opt.votesCount ?? 0) + 1 } : opt
+    );
+
+    tx.set(voteRef, {
+      userId,
+      selectedOptions: selectedOptionIds,
+      createdAt: serverTimestamp(),
+    });
+    tx.update(pollRef, {
+      options: updatedOptions,
+      totalVotes: increment(1),
+    });
+  });
+}
+
+export async function hasVotedInPoll(pollId: string, userId: string): Promise<boolean> {
+  const db = requireDb();
+  const snap = await getDoc(doc(db, 'polls', pollId, 'votes', userId));
+  return snap.exists();
+}
+
+// Search Abstraction (swappable for Algolia/Typesense later)
+export interface SearchResults {
+  students: UserProfile[];
+  schools: School[];
+  projects: Project[];
+  groups: StudyGroup[];
+  posts: Post[];
+  resources: LearningResource[];
+}
+
+export interface SearchProvider {
+  searchAll(queryText: string, schoolId?: string): Promise<SearchResults>;
+}
+
+export const firestoreSearchProvider: SearchProvider = {
+  async searchAll(queryText: string, schoolId?: string): Promise<SearchResults> {
+    const qLower = queryText.trim().toLowerCase();
+    if (!qLower) {
+      return { students: [], schools: [], projects: [], groups: [], posts: [], resources: [] };
+    }
+    const db = requireDb();
+
+    const [studentsSnap, schoolsSnap, projectsSnap, groupsSnap, postsSnap, resourcesSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), where('accountStatus', '==', 'approved'), where('allowDiscovery', '==', true), limit(40))),
+      getDocs(query(collection(db, 'schools'), where('status', '==', 'active'), limit(30))),
+      getDocs(query(collection(db, 'projects'), where('visibility', '==', 'global'), limit(30))),
+      getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(30))),
+      getDocs(query(collection(db, 'posts'), where('visibility', '==', 'global'), where('moderationStatus', '==', 'active'), limit(30))),
+      getDocs(query(collection(db, 'resources'), where('visibility', '==', 'global'), limit(30))),
+    ]);
+
+    return {
+      students: studentsSnap.docs
+        .map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }))
+        .filter((u) => u.fullName.toLowerCase().includes(qLower) || (u.schoolName ?? '').toLowerCase().includes(qLower)),
+      schools: schoolsSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as School)
+        .filter((s) => s.name.toLowerCase().includes(qLower)),
+      projects: projectsSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as Project)
+        .filter(
+          (p) =>
+            (p.visibility === 'global' || (schoolId && p.schoolId === schoolId)) &&
+            (p.title.toLowerCase().includes(qLower) || p.subject.toLowerCase().includes(qLower))
+        ),
+      groups: groupsSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as StudyGroup)
+        .filter((g) => g.name.toLowerCase().includes(qLower) || g.subject.toLowerCase().includes(qLower)),
+      posts: postsSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as Post)
+        .filter((p) => p.content.toLowerCase().includes(qLower)),
+      resources: resourcesSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as LearningResource)
+        .filter((r) => r.title.toLowerCase().includes(qLower) || r.subject.toLowerCase().includes(qLower)),
+    };
+  },
+};

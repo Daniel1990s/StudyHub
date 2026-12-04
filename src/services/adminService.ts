@@ -1,0 +1,179 @@
+import {
+  collection,
+  doc,
+  getCountFromServer,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  where,
+} from 'firebase/firestore';
+import { callApi } from '@/lib/api/client';
+import { requireDb } from '@/lib/firebase/config';
+import type {
+  AuditLog,
+  ContentReport,
+  PlatformSettings,
+  RegistrationRequest,
+  School,
+  UserProfile,
+} from '@/types';
+
+export async function callApproveRegistration(uid: string, note?: string) {
+  return callApi('/api/auth-admin', { action: 'approveRegistration', uid, note });
+}
+
+export async function callRejectRegistration(uid: string, note?: string) {
+  return callApi('/api/auth-admin', { action: 'rejectRegistration', uid, note });
+}
+
+export async function callSuspendUser(uid: string, reason?: string) {
+  return callApi('/api/auth-admin', { action: 'suspendUser', uid, reason });
+}
+
+export async function callReactivateUser(uid: string) {
+  return callApi('/api/auth-admin', { action: 'reactivateUser', uid });
+}
+
+export async function callAssignSchoolAdmin(uid: string, schoolId: string, revoke = false) {
+  return callApi('/api/auth-admin', { action: 'assignSchoolAdmin', uid, schoolId, revoke });
+}
+
+export async function callAssignProjectLeader(uid: string) {
+  return callApi('/api/auth-admin', { action: 'assignProjectLeader', uid });
+}
+
+export async function callRevokeProjectLeader(uid: string) {
+  return callApi('/api/auth-admin', { action: 'revokeProjectLeader', uid });
+}
+
+export async function callCreateSchool(data: {
+  name: string;
+  slug: string;
+  location?: string;
+  description?: string;
+}) {
+  return callApi('/api/platform-admin', { action: 'createSchool', ...data });
+}
+
+export async function callUpdateSchool(data: {
+  schoolId: string;
+  name?: string;
+  status?: 'active' | 'inactive';
+  location?: string;
+  description?: string;
+}) {
+  return callApi('/api/platform-admin', { action: 'updateSchool', ...data });
+}
+
+export async function callUpdatePlatformSettings(settings: PlatformSettings) {
+  return callApi('/api/platform-admin', { action: 'updatePlatformSettings', ...settings });
+}
+
+export async function callReviewReport(
+  reportId: string,
+  action: 'dismiss' | 'remove_content' | 'restrict_content',
+  note?: string
+) {
+  return callApi('/api/platform-admin', { action: 'reviewReport', reportId, reportAction: action, note });
+}
+
+export async function fetchPlatformOverviewStats(schoolId?: string) {
+  const db = requireDb();
+  const scopeFilter = schoolId ? [where('schoolId', '==', schoolId)] : [];
+
+  const [usersSnap, approvedSnap, pendingSnap, projectsSnap, groupsSnap, resourcesSnap, openReportsSnap] =
+    await Promise.all([
+      getCountFromServer(query(collection(db, 'users'), ...scopeFilter)),
+      getCountFromServer(query(collection(db, 'users'), ...scopeFilter, where('accountStatus', '==', 'approved'))),
+      getCountFromServer(
+        query(collection(db, 'registrationRequests'), ...scopeFilter, where('status', '==', 'pending'))
+      ),
+      getCountFromServer(query(collection(db, 'projects'), ...scopeFilter)),
+      getCountFromServer(query(collection(db, 'studyGroups'), ...scopeFilter)),
+      getCountFromServer(query(collection(db, 'resources'), ...scopeFilter)),
+      getCountFromServer(query(collection(db, 'reports'), ...scopeFilter, where('status', '==', 'open'))),
+    ]);
+
+  const schoolsCount = schoolId
+    ? 1
+    : (await getCountFromServer(collection(db, 'schools'))).data().count;
+
+  return {
+    totalUsers: usersSnap.data().count,
+    approvedStudents: approvedSnap.data().count,
+    pendingRegistrations: pendingSnap.data().count,
+    totalSchools: schoolsCount,
+    activeProjects: projectsSnap.data().count,
+    studyGroups: groupsSnap.data().count,
+    resourcesUploaded: resourcesSnap.data().count,
+    openReports: openReportsSnap.data().count,
+  };
+}
+
+export async function fetchRegistrationRequests(schoolId?: string): Promise<RegistrationRequest[]> {
+  const db = requireDb();
+  const q = schoolId
+    ? query(
+        collection(db, 'registrationRequests'),
+        where('schoolId', '==', schoolId),
+        orderBy('submittedAt', 'desc'),
+        limit(100)
+      )
+    : query(collection(db, 'registrationRequests'), orderBy('submittedAt', 'desc'), limit(100));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as RegistrationRequest);
+}
+
+export async function fetchAdminUsers(schoolId?: string): Promise<UserProfile[]> {
+  const db = requireDb();
+  const q = schoolId
+    ? query(collection(db, 'users'), where('schoolId', '==', schoolId), limit(150))
+    : query(collection(db, 'users'), limit(150));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }) as UserProfile);
+}
+
+export async function fetchAllSchools(): Promise<School[]> {
+  const db = requireDb();
+  const snap = await getDocs(query(collection(db, 'schools'), orderBy('name', 'asc'), limit(100)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as School);
+}
+
+export async function fetchReports(schoolId?: string): Promise<ContentReport[]> {
+  const db = requireDb();
+  const q = schoolId
+    ? query(collection(db, 'reports'), where('schoolId', '==', schoolId), orderBy('createdAt', 'desc'), limit(100))
+    : query(collection(db, 'reports'), orderBy('createdAt', 'desc'), limit(100));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ContentReport);
+}
+
+export async function fetchAuditLogs(schoolId?: string): Promise<AuditLog[]> {
+  const db = requireDb();
+  const q = schoolId
+    ? query(collection(db, 'auditLogs'), where('schoolId', '==', schoolId), orderBy('createdAt', 'desc'), limit(100))
+    : query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(100));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AuditLog);
+}
+
+export async function fetchPlatformSettings(): Promise<PlatformSettings> {
+  const db = requireDb();
+  const snap = await getDoc(doc(db, 'platformSettings', 'global'));
+  if (!snap.exists()) {
+    return {
+      platformName: 'StudyHub',
+      registrationEnabled: true,
+      maintenanceMode: false,
+      featureFlags: {
+        globalCommunity: true,
+        liveKitMeetings: true,
+        polls: true,
+        studyGroups: true,
+      },
+    };
+  }
+  return snap.data() as PlatformSettings;
+}

@@ -1,0 +1,163 @@
+import { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Toaster } from 'sonner';
+import { AuthProvider } from '@/app/providers/AuthProvider';
+import { PublicOnly, RequireApprovedUser, RequireAuth, RequireRole } from '@/app/guards/RouteGuards';
+import { ErrorBoundary } from '@/components/common/error-boundary';
+import { useThemeStore } from '@/stores/themeStore';
+import { Skeleton } from '@/components/ui/skeleton';
+
+const LandingPage = lazy(() => import('@/pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
+const AboutPage = lazy(() => import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.AboutPage })));
+const FeaturesPage = lazy(() => import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.FeaturesPage })));
+const SchoolsInfoPage = lazy(() =>
+  import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.SchoolsInfoPage }))
+);
+const TermsPage = lazy(() => import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.TermsPage })));
+const PrivacyPage = lazy(() => import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.PrivacyPage })));
+const SupportPage = lazy(() => import('@/pages/public/PublicInfoPages').then((m) => ({ default: m.SupportPage })));
+
+const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() =>
+  import('@/pages/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const VerifyEmailPage = lazy(() => import('@/pages/auth/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const PendingApprovalPage = lazy(() =>
+  import('@/pages/auth/PendingApprovalPage').then((m) => ({ default: m.PendingApprovalPage }))
+);
+
+const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ExplorePage = lazy(() => import('@/pages/app/CommunityPages').then((m) => ({ default: m.ExplorePage })));
+const GlobalCommunityPage = lazy(() =>
+  import('@/pages/app/CommunityPages').then((m) => ({ default: m.GlobalCommunityPage }))
+);
+const MySchoolPage = lazy(() => import('@/pages/app/CommunityPages').then((m) => ({ default: m.MySchoolPage })));
+const StudyGroupsPage = lazy(() => import('@/pages/app/StudyGroupsPage').then((m) => ({ default: m.StudyGroupsPage })));
+const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const ProjectDetailPage = lazy(() =>
+  import('@/pages/app/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage }))
+);
+const ResourcesPage = lazy(() => import('@/pages/app/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
+const MessagesPage = lazy(() => import('@/pages/app/MessagesPage').then((m) => ({ default: m.MessagesPage })));
+const MeetingsPage = lazy(() => import('@/pages/app/MeetingsPage').then((m) => ({ default: m.MeetingsPage })));
+const CalendarPage = lazy(() => import('@/pages/app/CalendarPage').then((m) => ({ default: m.CalendarPage })));
+const NotificationsPage = lazy(() =>
+  import('@/pages/app/NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
+);
+const AnnouncementsPage = lazy(() =>
+  import('@/pages/app/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
+);
+const SearchPage = lazy(() => import('@/pages/app/SearchPage').then((m) => ({ default: m.SearchPage })));
+const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const SettingsPage = lazy(() => import('@/pages/app/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+const SuperAdminDashboardPage = lazy(() =>
+  import('@/pages/admin/SuperAdminDashboardPage').then((m) => ({ default: m.SuperAdminDashboardPage }))
+);
+const SchoolAdminDashboardPage = lazy(() =>
+  import('@/pages/admin/SchoolAdminDashboardPage').then((m) => ({ default: m.SchoolAdminDashboardPage }))
+);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+    },
+  },
+});
+
+function RouteFallback() {
+  return (
+    <div className="mx-auto max-w-4xl p-6 space-y-4">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  );
+}
+
+export function App() {
+  const syncSystemTheme = useThemeStore((s) => s.syncSystemTheme);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => syncSystemTheme();
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, [syncSystemTheme]);
+
+  return (
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <BrowserRouter>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                {/* Public Routes */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/features" element={<FeaturesPage />} />
+                <Route path="/schools" element={<SchoolsInfoPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/support" element={<SupportPage />} />
+
+                {/* Auth Routes */}
+                <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
+                <Route path="/register" element={<PublicOnly><RegisterPage /></PublicOnly>} />
+                <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
+                <Route path="/verify-email" element={<RequireAuth><VerifyEmailPage /></RequireAuth>} />
+                <Route path="/pending-approval" element={<RequireAuth><PendingApprovalPage /></RequireAuth>} />
+
+                {/* Approved Student & Collaboration Routes */}
+                <Route path="/app" element={<RequireApprovedUser><DashboardPage /></RequireApprovedUser>} />
+                <Route path="/app/explore" element={<RequireApprovedUser><ExplorePage /></RequireApprovedUser>} />
+                <Route path="/app/global" element={<RequireApprovedUser><GlobalCommunityPage /></RequireApprovedUser>} />
+                <Route path="/app/school" element={<RequireApprovedUser><MySchoolPage /></RequireApprovedUser>} />
+                <Route path="/app/groups" element={<RequireApprovedUser><StudyGroupsPage /></RequireApprovedUser>} />
+                <Route path="/app/projects" element={<RequireApprovedUser><ProjectsPage /></RequireApprovedUser>} />
+                <Route path="/app/projects/:projectId" element={<RequireApprovedUser><ProjectDetailPage /></RequireApprovedUser>} />
+                <Route path="/app/resources" element={<RequireApprovedUser><ResourcesPage /></RequireApprovedUser>} />
+                <Route path="/app/messages" element={<RequireApprovedUser><MessagesPage /></RequireApprovedUser>} />
+                <Route path="/app/meetings" element={<RequireApprovedUser><MeetingsPage /></RequireApprovedUser>} />
+                <Route path="/app/calendar" element={<RequireApprovedUser><CalendarPage /></RequireApprovedUser>} />
+                <Route path="/app/notifications" element={<RequireApprovedUser><NotificationsPage /></RequireApprovedUser>} />
+                <Route path="/app/announcements" element={<RequireApprovedUser><AnnouncementsPage /></RequireApprovedUser>} />
+                <Route path="/app/search" element={<RequireApprovedUser><SearchPage /></RequireApprovedUser>} />
+                <Route path="/app/profile" element={<RequireApprovedUser><ProfilePage /></RequireApprovedUser>} />
+                <Route path="/app/settings" element={<RequireApprovedUser><SettingsPage /></RequireApprovedUser>} />
+
+                {/* Role-Protected Administrative Routes */}
+                <Route
+                  path="/app/admin/super"
+                  element={
+                    <RequireApprovedUser>
+                      <RequireRole allowedRoles={['super_admin']}>
+                        <SuperAdminDashboardPage />
+                      </RequireRole>
+                    </RequireApprovedUser>
+                  }
+                />
+                <Route
+                  path="/app/admin/school"
+                  element={
+                    <RequireApprovedUser>
+                      <RequireRole allowedRoles={['school_admin', 'super_admin']}>
+                        <SchoolAdminDashboardPage />
+                      </RequireRole>
+                    </RequireApprovedUser>
+                  }
+                />
+
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+          <Toaster richColors position="top-right" />
+        </AuthProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
+  );
+}

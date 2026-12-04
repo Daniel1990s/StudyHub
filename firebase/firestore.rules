@@ -1,0 +1,1158 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required, immutable, == docId)
+//   - fullName: string (required, 1..100)
+//   - username: string (required, 2..40)
+//   - email: string (optional, valid email, <= 120)
+//   - photoURL: string (optional, <= 500)
+//   - schoolId: string (required, immutable, 1..64)
+//   - schoolName: string (optional, <= 120)
+//   - grade: string (required, 1..40)
+//   - department: string (optional, <= 80)
+//   - bio: string (optional, <= 500)
+//   - interests: list (optional, <= 20)
+//   - skills: list (optional, <= 30)
+//   - location: string (optional, <= 100)
+//   - socialLinks: map (optional, keys in ['github', 'linkedin', 'website'])
+//   - role: string (required, immutable, 'student' on client create)
+//   - accountStatus: string (required, immutable, 'pending' on client create)
+//   - emailVerified: bool (required, immutable, false on client create)
+//   - messagingPrivacy: string (optional, 'everyone' | 'school' | 'connections' | 'nobody')
+//   - profileVisibility: string (optional, 'public' | 'school' | 'private')
+//   - showSchool: bool (optional)
+//   - onlineStatusPreference: bool (optional)
+//   - showActivity: bool (optional)
+//   - allowDiscovery: bool (optional)
+//   - blockedUserIds: list (optional, <= 200)
+//   - connectionIds: list (optional, <= 500)
+//   - badges: list (optional, immutable, <= 50)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//   - lastActiveAt: timestamp (optional)
+//
+// Collection: schools
+// Document ID: {schoolId}
+// Fields: name, slug, logoURL, description, location, status ('active'|'inactive'), studentCount, createdAt, updatedAt
+//
+// Collection: registrationRequests
+// Document ID: {uid}
+// Fields: uid, fullName, email, schoolId, schoolName, grade, department, bio, interests, status ('pending'), submittedAt, reviewedAt, reviewedBy, reviewNote
+//
+// Collection: posts
+// Document ID: {postId}
+// Subcollections: comments/{commentId}, reactions/{reactionId}
+//
+// Collection: projects
+// Document ID: {projectId}
+// Subcollections: members/{userId}, tasks/{taskId}
+//
+// Collection: studyGroups
+// Document ID: {groupId}
+// Subcollections: members/{userId}
+//
+// Collection: resources
+// Document ID: {resourceId}
+//
+// Collection: conversations
+// Document ID: {conversationId}
+// Subcollection: messages/{messageId}
+//
+// Collection: notifications
+// Document ID: {notificationId}
+//
+// Collection: meetings
+// Document ID: {meetingId}
+//
+// Collection: announcements
+// Document ID: {announcementId}
+//
+// Collection: polls
+// Document ID: {pollId}
+// Subcollection: votes/{userId}
+//
+// Collection: events
+// Document ID: {eventId}
+//
+// Collection: reports
+// Document ID: {reportId}
+//
+// Collection: auditLogs
+// Document ID: {logId}
+//
+// Collection: platformSettings
+// Document ID: {docId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Role Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocExists() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isApproved() {
+      return isSignedIn() && (
+        request.auth.token.accountStatus == 'approved' ||
+        (userDocExists() && getUserData().accountStatus == 'approved')
+      );
+    }
+
+    function isApprovedAndVerified() {
+      return isEmailVerified() && isApproved();
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && (
+        request.auth.token.role == role ||
+        (userDocExists() && getUserData().role == role)
+      );
+    }
+
+    function isSuperAdmin() {
+      return isApproved() && hasRole('super_admin');
+    }
+
+    function userSchoolId() {
+      return ('schoolId' in request.auth.token && request.auth.token.schoolId is string)
+        ? request.auth.token.schoolId
+        : (userDocExists() ? getUserData().schoolId : null);
+    }
+
+    function isSchoolAdminFor(schoolId) {
+      return isApproved() &&
+        hasRole('school_admin') &&
+        schoolId is string &&
+        userSchoolId() == schoolId;
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isProjectLeader(projectId) {
+      return isSignedIn() && (
+        (exists(/databases/$(database)/documents/projects/$(projectId)) &&
+         get(/databases/$(database)/documents/projects/$(projectId)).data.leaderId == request.auth.uid) ||
+        (exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role == 'leader' &&
+         get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.status == 'active')
+      );
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/studyGroups/$(groupId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/studyGroups/$(groupId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isGroupOwner(groupId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/studyGroups/$(groupId)) &&
+        get(/databases/$(database)/documents/studyGroups/$(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Generic Validation Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 120 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidOptionalList(field, maxSize) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        isValidList(request.resource.data[field], maxSize);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is bool;
+    }
+
+    function isValidSocialLinks() {
+      return !('socialLinks' in request.resource.data) ||
+        request.resource.data.socialLinks == null ||
+        (request.resource.data.socialLinks is map &&
+         request.resource.data.socialLinks.keys().hasOnly(['github', 'linkedin', 'website']) &&
+         (!('github' in request.resource.data.socialLinks) || (request.resource.data.socialLinks.github is string && request.resource.data.socialLinks.github.size() <= 200)) &&
+         (!('linkedin' in request.resource.data.socialLinks) || (request.resource.data.socialLinks.linkedin is string && request.resource.data.socialLinks.linkedin.size() <= 200)) &&
+         (!('website' in request.resource.data.socialLinks) || (request.resource.data.socialLinks.website is string && request.resource.data.socialLinks.website.size() <= 200)));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function userAllowedFields() {
+      return [
+        'uid', 'fullName', 'username', 'email', 'photoURL',
+        'schoolId', 'schoolName', 'grade', 'department', 'bio',
+        'interests', 'skills', 'location', 'socialLinks',
+        'role', 'accountStatus', 'emailVerified',
+        'messagingPrivacy', 'profileVisibility', 'showSchool',
+        'onlineStatusPreference', 'showActivity', 'allowDiscovery',
+        'blockedUserIds', 'connectionIds', 'badges',
+        'createdAt', 'updatedAt', 'lastActiveAt'
+      ];
+    }
+
+    function isValidUserCommon() {
+      return hasOnlyAllowedFields(userAllowedFields()) &&
+        hasRequiredFields(['uid', 'fullName', 'username', 'schoolId', 'grade', 'role', 'accountStatus', 'emailVerified', 'createdAt', 'updatedAt']) &&
+        validStringLength('uid', 1, 128) &&
+        validStringLength('fullName', 1, 100) &&
+        validStringLength('username', 2, 40) &&
+        (!('email' in request.resource.data) || request.resource.data.email == null || isValidEmail(request.resource.data.email)) &&
+        isValidOptionalString('photoURL', 0, 500) &&
+        validStringLength('schoolId', 1, 64) &&
+        isValidOptionalString('schoolName', 0, 120) &&
+        validStringLength('grade', 1, 40) &&
+        isValidOptionalString('department', 0, 80) &&
+        isValidOptionalString('bio', 0, 500) &&
+        isValidOptionalString('location', 0, 100) &&
+        isValidOptionalList('interests', 20) &&
+        isValidOptionalList('skills', 30) &&
+        isValidOptionalList('blockedUserIds', 200) &&
+        isValidOptionalList('connectionIds', 500) &&
+        isValidOptionalList('badges', 50) &&
+        isValidSocialLinks() &&
+        request.resource.data.role in ['super_admin', 'school_admin', 'project_leader', 'student'] &&
+        request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
+        request.resource.data.emailVerified is bool &&
+        (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
+        (!('profileVisibility' in request.resource.data) || request.resource.data.profileVisibility in ['public', 'school', 'private']) &&
+        isValidOptionalBool('showSchool') &&
+        isValidOptionalBool('onlineStatusPreference') &&
+        isValidOptionalBool('showActivity') &&
+        isValidOptionalBool('allowDiscovery') &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp &&
+        (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);
+    }
+
+    function isValidUserCreate(uid) {
+      return isValidUserCommon() &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role == 'student' &&
+        request.resource.data.accountStatus == 'pending' &&
+        request.resource.data.emailVerified == false &&
+        (!('badges' in request.resource.data) || request.resource.data.badges.size() == 0) &&
+        (!('blockedUserIds' in request.resource.data) || request.resource.data.blockedUserIds.size() == 0) &&
+        (!('connectionIds' in request.resource.data) || request.resource.data.connectionIds.size() == 0);
+    }
+
+    function isValidUserUpdate() {
+      return isValidUserCommon() &&
+        areImmutableFieldsUnchanged(['uid', 'role', 'accountStatus', 'emailVerified', 'schoolId', 'badges', 'createdAt']);
+    }
+
+    function isValidRegistrationRequest(uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'fullName', 'email', 'schoolId', 'schoolName',
+          'grade', 'department', 'bio', 'interests', 'status', 'submittedAt'
+        ]) &&
+        hasRequiredFields(['uid', 'fullName', 'email', 'schoolId', 'grade', 'status', 'submittedAt']) &&
+        request.resource.data.uid == uid &&
+        validStringLength('fullName', 1, 100) &&
+        isValidEmail(request.resource.data.email) &&
+        validStringLength('schoolId', 1, 64) &&
+        isValidOptionalString('schoolName', 0, 120) &&
+        validStringLength('grade', 1, 40) &&
+        isValidOptionalString('department', 0, 80) &&
+        isValidOptionalString('bio', 0, 500) &&
+        isValidOptionalList('interests', 20) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.submittedAt is timestamp;
+    }
+
+    function isValidPost() {
+      return hasOnlyAllowedFields([
+          'authorId', 'authorName', 'authorPhotoURL', 'authorSchoolId', 'authorSchoolName',
+          'type', 'title', 'content', 'media', 'visibility', 'schoolId', 'projectId', 'groupId',
+          'hashtags', 'mentions', 'reactionCounts', 'commentCount', 'pollId',
+          'moderationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['authorId', 'type', 'content', 'visibility', 'hashtags', 'moderationStatus', 'createdAt', 'updatedAt']) &&
+        validStringLength('authorId', 1, 128) &&
+        isValidOptionalString('authorName', 0, 100) &&
+        isValidOptionalString('authorPhotoURL', 0, 500) &&
+        isValidOptionalString('authorSchoolId', 0, 64) &&
+        isValidOptionalString('authorSchoolName', 0, 120) &&
+        request.resource.data.type in ['general', 'question', 'idea', 'academic_discussion', 'project_update', 'announcement', 'poll'] &&
+        isValidOptionalString('title', 0, 200) &&
+        validStringLength('content', 1, 5000) &&
+        isValidOptionalList('media', 10) &&
+        request.resource.data.visibility in ['global', 'school', 'project', 'study_group'] &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('projectId', 0, 64) &&
+        isValidOptionalString('groupId', 0, 64) &&
+        isValidList(request.resource.data.hashtags, 20) &&
+        isValidOptionalList('mentions', 30) &&
+        (!('reactionCounts' in request.resource.data) || request.resource.data.reactionCounts is map) &&
+        (!('commentCount' in request.resource.data) || (request.resource.data.commentCount is int && request.resource.data.commentCount >= 0)) &&
+        isValidOptionalString('pollId', 0, 64) &&
+        request.resource.data.moderationStatus in ['active', 'restricted', 'removed'] &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidPostVisibilityScope() {
+      return (request.resource.data.visibility == 'global') ||
+        (request.resource.data.visibility == 'school' && request.resource.data.schoolId == userSchoolId()) ||
+        (request.resource.data.visibility == 'project' && request.resource.data.projectId is string && isProjectMember(request.resource.data.projectId)) ||
+        (request.resource.data.visibility == 'study_group' && request.resource.data.groupId is string && isGroupMember(request.resource.data.groupId));
+    }
+
+    function canReadPost(postData) {
+      return isApprovedAndVerified() && (
+        postData.moderationStatus == 'active' ||
+        postData.authorId == request.auth.uid ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(postData.schoolId)
+      ) && (
+        postData.visibility == 'global' ||
+        (postData.visibility == 'school' && (postData.schoolId == userSchoolId() || isSuperAdmin())) ||
+        (postData.visibility == 'project' && postData.projectId is string && (isProjectMember(postData.projectId) || isSuperAdmin())) ||
+        (postData.visibility == 'study_group' && postData.groupId is string && (isGroupMember(postData.groupId) || isSuperAdmin()))
+      );
+    }
+
+    function isValidPostCounterUpdate() {
+      return (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount']) &&
+        request.resource.data.commentCount is int &&
+        resource.data.commentCount is int &&
+        request.resource.data.commentCount >= 0 &&
+        math.abs(request.resource.data.commentCount - resource.data.commentCount) == 1
+      ) || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactionCounts']) &&
+        request.resource.data.reactionCounts is map &&
+        request.resource.data.reactionCounts.keys().hasOnly(['like', 'love', 'helpful', 'interesting']) &&
+        request.resource.data.reactionCounts.get('like', 0) is int &&
+        request.resource.data.reactionCounts.get('like', 0) >= 0 &&
+        math.abs(request.resource.data.reactionCounts.get('like', 0) - resource.data.get('reactionCounts', {}).get('like', 0)) <= 1 &&
+        request.resource.data.reactionCounts.get('love', 0) is int &&
+        request.resource.data.reactionCounts.get('love', 0) >= 0 &&
+        math.abs(request.resource.data.reactionCounts.get('love', 0) - resource.data.get('reactionCounts', {}).get('love', 0)) <= 1 &&
+        request.resource.data.reactionCounts.get('helpful', 0) is int &&
+        request.resource.data.reactionCounts.get('helpful', 0) >= 0 &&
+        math.abs(request.resource.data.reactionCounts.get('helpful', 0) - resource.data.get('reactionCounts', {}).get('helpful', 0)) <= 1 &&
+        request.resource.data.reactionCounts.get('interesting', 0) is int &&
+        request.resource.data.reactionCounts.get('interesting', 0) >= 0 &&
+        math.abs(request.resource.data.reactionCounts.get('interesting', 0) - resource.data.get('reactionCounts', {}).get('interesting', 0)) <= 1
+      );
+    }
+
+    function isValidComment() {
+      return hasOnlyAllowedFields(['postId', 'authorId', 'authorName', 'authorPhotoURL', 'content', 'parentCommentId', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(['authorId', 'content', 'createdAt', 'updatedAt']) &&
+        validStringLength('authorId', 1, 128) &&
+        isValidOptionalString('postId', 0, 64) &&
+        isValidOptionalString('authorName', 0, 100) &&
+        isValidOptionalString('authorPhotoURL', 0, 500) &&
+        validStringLength('content', 1, 2000) &&
+        isValidOptionalString('parentCommentId', 0, 64) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidReaction(reactionId) {
+      return hasOnlyAllowedFields(['userId', 'reactionType', 'createdAt']) &&
+        hasRequiredFields(['userId', 'reactionType', 'createdAt']) &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.reactionType in ['like', 'love', 'helpful', 'interesting'] &&
+        reactionId == request.auth.uid + '_' + request.resource.data.reactionType &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidProject() {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'coverURL', 'category', 'subject',
+          'visibility', 'schoolId', 'leaderId', 'leaderName',
+          'objectives', 'requiredSkills', 'status', 'startDate', 'deadline',
+          'memberCount', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'description', 'category', 'subject', 'visibility', 'leaderId', 'status', 'createdAt', 'updatedAt']) &&
+        validStringLength('title', 1, 150) &&
+        validStringLength('description', 1, 3000) &&
+        isValidOptionalString('coverURL', 0, 500) &&
+        validStringLength('category', 1, 80) &&
+        validStringLength('subject', 1, 80) &&
+        request.resource.data.visibility in ['private', 'school', 'global'] &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        validStringLength('leaderId', 1, 128) &&
+        isValidOptionalString('leaderName', 0, 100) &&
+        isValidOptionalList('objectives', 20) &&
+        isValidOptionalList('requiredSkills', 20) &&
+        request.resource.data.status in ['active', 'completed', 'archived'] &&
+        (!('memberCount' in request.resource.data) || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0)) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMember() {
+      return hasOnlyAllowedFields(['userId', 'fullName', 'photoURL', 'role', 'status', 'joinedAt']) &&
+        hasRequiredFields(['userId', 'role', 'status', 'joinedAt']) &&
+        validStringLength('userId', 1, 128) &&
+        isValidOptionalString('fullName', 0, 100) &&
+        isValidOptionalString('photoURL', 0, 500) &&
+        request.resource.data.role in ['leader', 'member'] &&
+        request.resource.data.status in ['active', 'pending', 'invited'] &&
+        request.resource.data.joinedAt is timestamp;
+    }
+
+    function isValidProjectTask() {
+      return hasOnlyAllowedFields([
+          'projectId', 'title', 'description', 'assigneeId', 'assigneeName',
+          'status', 'priority', 'dueDate', 'attachments', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'status', 'priority', 'createdAt', 'updatedAt']) &&
+        isValidOptionalString('projectId', 0, 64) &&
+        validStringLength('title', 1, 200) &&
+        isValidOptionalString('description', 0, 2000) &&
+        isValidOptionalString('assigneeId', 0, 128) &&
+        isValidOptionalString('assigneeName', 0, 100) &&
+        request.resource.data.status in ['todo', 'in_progress', 'in_review', 'completed'] &&
+        request.resource.data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        (!('dueDate' in request.resource.data) || request.resource.data.dueDate == null || request.resource.data.dueDate is timestamp) &&
+        isValidOptionalList('attachments', 10) &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+    }
+
+    function isValidStudyGroup() {
+      return hasOnlyAllowedFields([
+          'name', 'description', 'subject', 'category', 'schoolId',
+          'visibility', 'ownerId', 'coverURL', 'memberCount', 'createdAt'
+        ]) &&
+        hasRequiredFields(['name', 'description', 'subject', 'visibility', 'ownerId', 'createdAt']) &&
+        validStringLength('name', 1, 120) &&
+        validStringLength('description', 1, 2000) &&
+        validStringLength('subject', 1, 80) &&
+        isValidOptionalString('category', 0, 80) &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        request.resource.data.visibility in ['public', 'private'] &&
+        validStringLength('ownerId', 1, 128) &&
+        isValidOptionalString('coverURL', 0, 500) &&
+        (!('memberCount' in request.resource.data) || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 0)) &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidGroupMember() {
+      return hasOnlyAllowedFields(['userId', 'fullName', 'photoURL', 'role', 'status', 'joinedAt']) &&
+        hasRequiredFields(['userId', 'role', 'status', 'joinedAt']) &&
+        validStringLength('userId', 1, 128) &&
+        isValidOptionalString('fullName', 0, 100) &&
+        isValidOptionalString('photoURL', 0, 500) &&
+        request.resource.data.role in ['owner', 'member'] &&
+        request.resource.data.status in ['active', 'pending'] &&
+        request.resource.data.joinedAt is timestamp;
+    }
+
+    function isValidResource() {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'subject', 'schoolId', 'grade', 'topic',
+          'fileName', 'storagePath', 'contentType', 'fileSize',
+          'uploaderId', 'uploaderName', 'visibility', 'projectId', 'groupId',
+          'downloadCount', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'title', 'description', 'subject', 'fileName', 'storagePath',
+          'contentType', 'fileSize', 'uploaderId', 'visibility', 'downloadCount', 'createdAt'
+        ]) &&
+        validStringLength('title', 1, 200) &&
+        validStringLength('description', 1, 2000) &&
+        validStringLength('subject', 1, 80) &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('grade', 0, 40) &&
+        isValidOptionalString('topic', 0, 100) &&
+        validStringLength('fileName', 1, 255) &&
+        validStringLength('storagePath', 1, 500) &&
+        validStringLength('contentType', 1, 150) &&
+        request.resource.data.fileSize is int &&
+        request.resource.data.fileSize > 0 &&
+        request.resource.data.fileSize <= 20 * 1024 * 1024 &&
+        validStringLength('uploaderId', 1, 128) &&
+        isValidOptionalString('uploaderName', 0, 100) &&
+        request.resource.data.visibility in ['global', 'school', 'project', 'study_group'] &&
+        isValidOptionalString('projectId', 0, 64) &&
+        isValidOptionalString('groupId', 0, 64) &&
+        request.resource.data.downloadCount is int &&
+        request.resource.data.downloadCount >= 0 &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidConversation() {
+      return hasOnlyAllowedFields([
+          'type', 'participantIds', 'createdBy', 'title', 'photoURL',
+          'lastMessage', 'lastMessageAt', 'unreadCounts', 'createdAt'
+        ]) &&
+        hasRequiredFields(['type', 'participantIds', 'createdBy', 'createdAt']) &&
+        request.resource.data.type in ['direct', 'group'] &&
+        isValidList(request.resource.data.participantIds, 50) &&
+        request.resource.data.participantIds.size() >= 2 &&
+        validStringLength('createdBy', 1, 128) &&
+        isValidOptionalString('title', 0, 120) &&
+        isValidOptionalString('photoURL', 0, 500) &&
+        isValidOptionalString('lastMessage', 0, 500) &&
+        (!('lastMessageAt' in request.resource.data) || request.resource.data.lastMessageAt is timestamp) &&
+        (!('unreadCounts' in request.resource.data) || request.resource.data.unreadCounts is map) &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidMessage() {
+      return hasOnlyAllowedFields([
+          'conversationId', 'senderId', 'senderName', 'text', 'attachments',
+          'messageType', 'readBy', 'createdAt', 'editedAt', 'deletedAt'
+        ]) &&
+        hasRequiredFields(['senderId', 'text', 'messageType', 'createdAt']) &&
+        isValidOptionalString('conversationId', 0, 64) &&
+        validStringLength('senderId', 1, 128) &&
+        isValidOptionalString('senderName', 0, 100) &&
+        validStringLength('text', 0, 4000) &&
+        isValidOptionalList('attachments', 5) &&
+        request.resource.data.messageType in ['text', 'image', 'file', 'system'] &&
+        isValidOptionalList('readBy', 50) &&
+        request.resource.data.createdAt is timestamp &&
+        (!('editedAt' in request.resource.data) || request.resource.data.editedAt is timestamp) &&
+        (!('deletedAt' in request.resource.data) || request.resource.data.deletedAt is timestamp);
+    }
+
+    function isValidAnnouncement() {
+      return hasOnlyAllowedFields([
+          'title', 'content', 'scope', 'schoolId', 'projectId', 'groupId',
+          'authorId', 'authorName', 'priority', 'expiresAt', 'createdAt'
+        ]) &&
+        hasRequiredFields(['title', 'content', 'scope', 'authorId', 'priority', 'createdAt']) &&
+        validStringLength('title', 1, 200) &&
+        validStringLength('content', 1, 5000) &&
+        request.resource.data.scope in ['global', 'school', 'project', 'study_group'] &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('projectId', 0, 64) &&
+        isValidOptionalString('groupId', 0, 64) &&
+        validStringLength('authorId', 1, 128) &&
+        isValidOptionalString('authorName', 0, 100) &&
+        request.resource.data.priority in ['normal', 'important', 'urgent'] &&
+        (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == null || request.resource.data.expiresAt is timestamp) &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidPoll() {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'options', 'allowMultiple', 'scope',
+          'schoolId', 'authorId', 'closesAt', 'closed', 'totalVotes', 'createdAt'
+        ]) &&
+        hasRequiredFields(['title', 'options', 'allowMultiple', 'scope', 'authorId', 'totalVotes', 'createdAt']) &&
+        validStringLength('title', 1, 200) &&
+        isValidOptionalString('description', 0, 1000) &&
+        request.resource.data.options is list &&
+        request.resource.data.options.size() >= 2 &&
+        request.resource.data.options.size() <= 10 &&
+        request.resource.data.allowMultiple is bool &&
+        request.resource.data.scope in ['global', 'school', 'project', 'study_group'] &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        validStringLength('authorId', 1, 128) &&
+        (!('closesAt' in request.resource.data) || request.resource.data.closesAt == null || request.resource.data.closesAt is timestamp) &&
+        isValidOptionalBool('closed') &&
+        request.resource.data.totalVotes is int &&
+        request.resource.data.totalVotes >= 0 &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidPollVote() {
+      return hasOnlyAllowedFields(['userId', 'selectedOptions', 'createdAt']) &&
+        hasRequiredFields(['userId', 'selectedOptions', 'createdAt']) &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.selectedOptions is list &&
+        request.resource.data.selectedOptions.size() >= 1 &&
+        request.resource.data.selectedOptions.size() <= 10 &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    function isValidEvent() {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'eventType', 'startAt', 'endAt',
+          'scope', 'schoolId', 'projectId', 'groupId', 'createdBy', 'createdAt'
+        ]) &&
+        hasRequiredFields(['title', 'eventType', 'startAt', 'scope', 'createdBy']) &&
+        validStringLength('title', 1, 200) &&
+        isValidOptionalString('description', 0, 2000) &&
+        request.resource.data.eventType in ['project_deadline', 'task_deadline', 'meeting', 'school_event', 'global_event', 'personal_reminder'] &&
+        request.resource.data.startAt is timestamp &&
+        (!('endAt' in request.resource.data) || request.resource.data.endAt == null || request.resource.data.endAt is timestamp) &&
+        request.resource.data.scope in ['global', 'school', 'project', 'study_group', 'personal'] &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('projectId', 0, 64) &&
+        isValidOptionalString('groupId', 0, 64) &&
+        validStringLength('createdBy', 1, 128) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp);
+    }
+
+    function isValidReport() {
+      return hasOnlyAllowedFields([
+          'reporterId', 'targetType', 'targetId', 'schoolId',
+          'reason', 'description', 'status', 'createdAt'
+        ]) &&
+        hasRequiredFields(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt']) &&
+        request.resource.data.reporterId == request.auth.uid &&
+        request.resource.data.targetType in ['post', 'comment', 'resource', 'user'] &&
+        validStringLength('targetId', 1, 128) &&
+        isValidOptionalString('schoolId', 0, 64) &&
+        validStringLength('reason', 1, 200) &&
+        isValidOptionalString('description', 0, 2000) &&
+        request.resource.data.status == 'open' &&
+        request.resource.data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users
+    match /users/{uid} {
+      allow read: if isOwner(uid) ||
+        (isApproved() && resource.data.accountStatus == 'approved') ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId);
+
+      allow create: if isOwner(uid) && isValidUserCreate(uid);
+
+      allow update: if isOwner(uid) && isValidUserUpdate();
+
+      allow delete: if false;
+    }
+
+    // 2. Schools (active schools publicly readable for registration dropdown; writes via Cloud Functions only)
+    match /schools/{schoolId} {
+      allow read: if resource.data.status == 'active' ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(schoolId);
+
+      allow create, update, delete: if false;
+    }
+
+    // 3. Registration Requests
+    match /registrationRequests/{uid} {
+      allow read: if isOwner(uid) ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId);
+
+      allow create: if isOwner(uid) && isValidRegistrationRequest(uid);
+
+      allow update, delete: if false;
+    }
+
+    // 4. Posts & Subcollections (Comments, Reactions)
+    match /posts/{postId} {
+      allow read: if canReadPost(resource.data);
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.authorId == request.auth.uid &&
+        request.resource.data.moderationStatus == 'active' &&
+        isValidPost() &&
+        isValidPostVisibilityScope();
+
+      allow update: if isApprovedAndVerified() && (
+        (resource.data.authorId == request.auth.uid &&
+         areImmutableFieldsUnchanged(['authorId', 'moderationStatus', 'createdAt', 'visibility', 'schoolId', 'projectId', 'groupId']) &&
+         isValidPost()) ||
+        isValidPostCounterUpdate()
+      );
+
+      allow delete: if isApprovedAndVerified() && (
+        resource.data.authorId == request.auth.uid ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId)
+      );
+
+      match /comments/{commentId} {
+        allow read: if isApprovedAndVerified() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data);
+
+        allow create: if isApprovedAndVerified() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data) &&
+          request.resource.data.authorId == request.auth.uid &&
+          isValidComment();
+
+        allow update: if isApprovedAndVerified() &&
+          resource.data.authorId == request.auth.uid &&
+          areImmutableFieldsUnchanged(['authorId', 'postId', 'createdAt']) &&
+          isValidComment();
+
+        allow delete: if isApprovedAndVerified() && (
+          resource.data.authorId == request.auth.uid ||
+          isSuperAdmin()
+        );
+      }
+
+      match /reactions/{reactionId} {
+        allow read: if isApprovedAndVerified() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data);
+
+        allow create: if isApprovedAndVerified() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data) &&
+          isValidReaction(reactionId);
+
+        allow update: if false;
+
+        allow delete: if isApprovedAndVerified() &&
+          resource.data.userId == request.auth.uid;
+      }
+    }
+
+    // 5. Projects & Subcollections (Members, Tasks)
+    match /projects/{projectId} {
+      allow read: if isApproved() && (
+        resource.data.visibility == 'global' ||
+        (resource.data.visibility == 'school' && (resource.data.schoolId == userSchoolId() || isSuperAdmin())) ||
+        (resource.data.visibility == 'private' && (isProjectMember(projectId) || isProjectLeader(projectId) || isSuperAdmin())) ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId)
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        (hasRole('project_leader') || isSuperAdmin()) &&
+        request.resource.data.leaderId == request.auth.uid &&
+        isValidProject();
+
+      allow update: if isApprovedAndVerified() &&
+        (isProjectLeader(projectId) || isSuperAdmin()) &&
+        areImmutableFieldsUnchanged(['leaderId', 'createdAt']) &&
+        isValidProject();
+
+      allow delete: if isApprovedAndVerified() &&
+        (isProjectLeader(projectId) || isSuperAdmin());
+
+      match /members/{userId} {
+        allow read: if isApproved() && (
+          isOwner(userId) ||
+          isProjectMember(projectId) ||
+          isProjectLeader(projectId) ||
+          isSuperAdmin()
+        );
+
+        allow create: if isApprovedAndVerified() &&
+          isValidProjectMember() && (
+            (isOwner(userId) &&
+             request.resource.data.userId == request.auth.uid &&
+             request.resource.data.role == 'member' &&
+             request.resource.data.status == 'pending') ||
+            isProjectLeader(projectId) ||
+            isSuperAdmin()
+          );
+
+        allow update: if isApprovedAndVerified() &&
+          (isProjectLeader(projectId) || isSuperAdmin()) &&
+          areImmutableFieldsUnchanged(['userId', 'joinedAt']) &&
+          isValidProjectMember();
+
+        allow delete: if isApprovedAndVerified() && (
+          isOwner(userId) ||
+          isProjectLeader(projectId) ||
+          isSuperAdmin()
+        );
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isApproved() && (
+          isProjectMember(projectId) ||
+          isProjectLeader(projectId) ||
+          isSuperAdmin()
+        );
+
+        allow create: if isApprovedAndVerified() &&
+          (isProjectMember(projectId) || isProjectLeader(projectId)) &&
+          isValidProjectTask();
+
+        allow update: if isApprovedAndVerified() &&
+          (isProjectMember(projectId) || isProjectLeader(projectId)) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidProjectTask();
+
+        allow delete: if isApprovedAndVerified() && (
+          isProjectLeader(projectId) ||
+          isSuperAdmin()
+        );
+      }
+    }
+
+    // 6. Study Groups & Members
+    match /studyGroups/{groupId} {
+      allow read: if isApproved() && (
+        resource.data.visibility == 'public' ||
+        isGroupMember(groupId) ||
+        isGroupOwner(groupId) ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId)
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        isValidStudyGroup();
+
+      allow update: if isApprovedAndVerified() && (
+        ((isGroupOwner(groupId) || isSuperAdmin()) &&
+         areImmutableFieldsUnchanged(['ownerId', 'createdAt']) &&
+         isValidStudyGroup()) ||
+        (resource.data.visibility == 'public' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
+         request.resource.data.memberCount is int &&
+         resource.data.memberCount is int &&
+         request.resource.data.memberCount >= 0 &&
+         math.abs(request.resource.data.memberCount - resource.data.memberCount) == 1)
+      );
+
+      allow delete: if isApprovedAndVerified() && (
+        isGroupOwner(groupId) ||
+        isSuperAdmin()
+      );
+
+      match /members/{userId} {
+        allow read: if isApproved() && (
+          isOwner(userId) ||
+          isGroupMember(groupId) ||
+          isGroupOwner(groupId) ||
+          isSuperAdmin()
+        );
+
+        allow create: if isApprovedAndVerified() &&
+          isValidGroupMember() &&
+          isOwner(userId) &&
+          request.resource.data.userId == request.auth.uid &&
+          exists(/databases/$(database)/documents/studyGroups/$(groupId)) && (
+            (isGroupOwner(groupId) &&
+             request.resource.data.role == 'owner' &&
+             request.resource.data.status == 'active') ||
+            (request.resource.data.role == 'member' && (
+              (get(/databases/$(database)/documents/studyGroups/$(groupId)).data.visibility == 'public' &&
+               request.resource.data.status == 'active') ||
+              (get(/databases/$(database)/documents/studyGroups/$(groupId)).data.visibility == 'private' &&
+               request.resource.data.status == 'pending')
+            ))
+          );
+
+        allow update: if isApprovedAndVerified() &&
+          (isGroupOwner(groupId) || isSuperAdmin()) &&
+          areImmutableFieldsUnchanged(['userId', 'joinedAt']) &&
+          isValidGroupMember();
+
+        allow delete: if isApprovedAndVerified() && (
+          isOwner(userId) ||
+          isGroupOwner(groupId) ||
+          isSuperAdmin()
+        );
+      }
+    }
+
+    // 7. Learning Resources
+    match /resources/{resourceId} {
+      allow read: if isApproved() && (
+        resource.data.visibility == 'global' ||
+        (resource.data.visibility == 'school' && (resource.data.schoolId == userSchoolId() || isSuperAdmin())) ||
+        (resource.data.visibility == 'project' && resource.data.projectId is string && (isProjectMember(resource.data.projectId) || isSuperAdmin())) ||
+        (resource.data.visibility == 'study_group' && resource.data.groupId is string && (isGroupMember(resource.data.groupId) || isSuperAdmin())) ||
+        resource.data.uploaderId == request.auth.uid ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId)
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.uploaderId == request.auth.uid &&
+        request.resource.data.downloadCount == 0 &&
+        isValidResource();
+
+      allow update: if isApprovedAndVerified() && (
+        ((resource.data.uploaderId == request.auth.uid || isSuperAdmin()) &&
+         areImmutableFieldsUnchanged(['uploaderId', 'createdAt', 'downloadCount']) &&
+         isValidResource()) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount']) &&
+         request.resource.data.downloadCount is int &&
+         resource.data.downloadCount is int &&
+         request.resource.data.downloadCount == resource.data.downloadCount + 1)
+      );
+
+      allow delete: if isApprovedAndVerified() && (
+        resource.data.uploaderId == request.auth.uid ||
+        isSuperAdmin() ||
+        isSchoolAdminFor(resource.data.schoolId)
+      );
+    }
+
+    // 8. Conversations & Messages
+    match /conversations/{conversationId} {
+      function isParticipant() {
+        return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+      }
+
+      allow read: if isApprovedAndVerified() &&
+        request.auth.uid in resource.data.participantIds;
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.auth.uid in request.resource.data.participantIds &&
+        isValidConversation();
+
+      allow update: if isApprovedAndVerified() &&
+        request.auth.uid in resource.data.participantIds &&
+        request.auth.uid in request.resource.data.participantIds &&
+        areImmutableFieldsUnchanged(['createdBy', 'type', 'createdAt']) &&
+        (resource.data.type != 'direct' || areImmutableFieldsUnchanged(['participantIds'])) &&
+        isValidConversation();
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isApprovedAndVerified() && isParticipant();
+
+        allow create: if isApprovedAndVerified() &&
+          isParticipant() &&
+          request.resource.data.senderId == request.auth.uid &&
+          isValidMessage();
+
+        allow update: if isApprovedAndVerified() &&
+          isParticipant() &&
+          resource.data.senderId == request.auth.uid &&
+          areImmutableFieldsUnchanged(['senderId', 'conversationId', 'createdAt', 'messageType']) &&
+          isValidMessage();
+
+        allow delete: if false;
+      }
+    }
+
+    // 9. Notifications
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+
+      allow create: if false;
+
+      allow update: if isSignedIn() &&
+        resource.data.recipientId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        request.resource.data.read == true;
+
+      allow delete: if false;
+    }
+
+    // 10. Meetings (Creation & token generation via Cloud Functions only)
+    match /meetings/{meetingId} {
+      allow read: if isApproved() && (
+        resource.data.hostId == request.auth.uid ||
+        (resource.data.invitedUserIds is list && request.auth.uid in resource.data.invitedUserIds) ||
+        (resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+        (resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
+        isSuperAdmin()
+      );
+
+      allow create, update, delete: if false;
+    }
+
+    // 11. Announcements
+    match /announcements/{announcementId} {
+      allow read: if isApproved() && (
+        resource.data.scope == 'global' ||
+        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
+        (resource.data.scope == 'project' && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+        (resource.data.scope == 'study_group' && resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
+        isSuperAdmin()
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.authorId == request.auth.uid &&
+        isValidAnnouncement() && (
+          isSuperAdmin() ||
+          (request.resource.data.scope == 'school' && isSchoolAdminFor(request.resource.data.schoolId))
+        );
+
+      allow update: if isApprovedAndVerified() &&
+        areImmutableFieldsUnchanged(['authorId', 'createdAt']) &&
+        isValidAnnouncement() && (
+          isSuperAdmin() ||
+          (resource.data.scope == 'school' &&
+           isSchoolAdminFor(resource.data.schoolId) &&
+           request.resource.data.scope == 'school' &&
+           request.resource.data.schoolId == resource.data.schoolId)
+        );
+
+      allow delete: if isApprovedAndVerified() && (
+        isSuperAdmin() ||
+        (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId))
+      );
+    }
+
+    // 12. Polls & Votes
+    match /polls/{pollId} {
+      allow read: if isApproved() && (
+        resource.data.scope == 'global' ||
+        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
+        isSuperAdmin()
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.authorId == request.auth.uid &&
+        request.resource.data.totalVotes == 0 &&
+        isValidPoll();
+
+      allow update: if isApprovedAndVerified() && (
+        ((resource.data.authorId == request.auth.uid || isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId)) &&
+         areImmutableFieldsUnchanged(['authorId', 'createdAt', 'totalVotes', 'options']) &&
+         isValidPoll()) ||
+        (resource.data.closed != true &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['options', 'totalVotes']) &&
+         request.resource.data.totalVotes is int &&
+         resource.data.totalVotes is int &&
+         request.resource.data.totalVotes == resource.data.totalVotes + 1 &&
+         request.resource.data.options is list &&
+         request.resource.data.options.size() == resource.data.options.size() &&
+         !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid)) &&
+         getAfter(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid)) != null)
+      );
+
+      allow delete: if isApprovedAndVerified() && (
+        resource.data.authorId == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      match /votes/{userId} {
+        allow read: if isApproved() && (isOwner(userId) || isSuperAdmin());
+
+        allow create: if isApprovedAndVerified() &&
+          isOwner(userId) &&
+          !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(userId)) &&
+          isValidPollVote();
+
+        allow update, delete: if false;
+      }
+    }
+
+    // 13. Events
+    match /events/{eventId} {
+      allow read: if isApproved() && (
+        resource.data.scope == 'global' ||
+        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
+        (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid) ||
+        (resource.data.scope == 'project' && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+        (resource.data.scope == 'study_group' && resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
+        isSuperAdmin()
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.createdBy == request.auth.uid &&
+        isValidEvent() && (
+          request.resource.data.scope == 'personal' ||
+          (request.resource.data.scope == 'school' && isSchoolAdminFor(request.resource.data.schoolId)) ||
+          isSuperAdmin()
+        );
+
+      allow update: if isApprovedAndVerified() &&
+        areImmutableFieldsUnchanged(['createdBy', 'createdAt']) &&
+        isValidEvent() && (
+          (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid && request.resource.data.scope == 'personal') ||
+          (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId) && request.resource.data.scope == 'school' && request.resource.data.schoolId == resource.data.schoolId) ||
+          isSuperAdmin()
+        );
+
+      allow delete: if isApprovedAndVerified() && (
+        (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid) ||
+        (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId)) ||
+        isSuperAdmin()
+      );
+    }
+
+    // 14. Reports
+    match /reports/{reportId} {
+      allow read: if isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId);
+
+      allow create: if isApprovedAndVerified() && isValidReport();
+
+      allow update, delete: if false;
+    }
+
+    // 15. Audit Logs (Immutable to all clients)
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId);
+
+      allow create, update, delete: if false;
+    }
+
+    // 16. Platform Settings (Read-only for signed-in users; Cloud Functions only for writes)
+    match /platformSettings/{docId} {
+      allow read: if isSignedIn();
+
+      allow create, update, delete: if false;
+    }
+
+    // Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

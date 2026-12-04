@@ -1,0 +1,452 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bookmark,
+  Flag,
+  Heart,
+  HelpCircle,
+  Lightbulb,
+  Loader2,
+  MessageCircle,
+  Paperclip,
+  Send,
+  ThumbsUp,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '@/app/providers/AuthProvider';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { Avatar } from '@/components/ui/avatar';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  addComment,
+  createPost,
+  deleteComment,
+  deletePost,
+  fetchComments,
+  fetchPostsFeed,
+  submitReport,
+  toggleReaction,
+} from '@/services/communityService';
+import { formatRelativeTime } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import type { Post, PostType, ReactionType, VisibilityScope } from '@/types';
+
+const REACTIONS: { type: ReactionType; label: string; icon: typeof ThumbsUp }[] = [
+  { type: 'like', label: 'Like', icon: ThumbsUp },
+  { type: 'love', label: 'Love', icon: Heart },
+  { type: 'helpful', label: 'Helpful', icon: HelpCircle },
+  { type: 'interesting', label: 'Interesting', icon: Lightbulb },
+];
+
+export function PostFeedWidget({
+  visibility,
+  schoolId,
+  projectId,
+  groupId,
+  title = 'Community Feed',
+}: {
+  visibility: VisibilityScope;
+  schoolId?: string;
+  projectId?: string;
+  groupId?: string;
+  title?: string;
+}) {
+  const { profile } = useAuth();
+  const qc = useQueryClient();
+  const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
+  const [postType, setPostType] = useState<PostType>('general');
+  const [content, setContent] = useState('');
+  const [hashtagsText, setHashtagsText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [openCommentsFor, setOpenCommentsFor] = useState<string | null>(null);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+
+  const queryKey = ['posts', visibility, schoolId, projectId, groupId, sortBy];
+  const postsQuery = useQuery({
+    queryKey,
+    queryFn: () => fetchPostsFeed({ visibility, schoolId, projectId, groupId, sortBy }),
+  });
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !content.trim()) return;
+    setSubmitting(true);
+    try {
+      const hashtags = hashtagsText
+        .split(/[\s,]+/)
+        .map((t) => t.replace(/^#/, '').trim())
+        .filter(Boolean);
+
+      await createPost({
+        author: profile,
+        type: postType,
+        content: content.trim(),
+        visibility,
+        schoolId,
+        projectId,
+        groupId,
+        hashtags,
+        files,
+      });
+
+      setContent('');
+      setHashtagsText('');
+      setFiles([]);
+      toast.success('Post published!');
+      void qc.invalidateQueries({ queryKey });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReact = async (postId: string, type: ReactionType) => {
+    if (!profile) return;
+    try {
+      await toggleReaction(postId, profile.uid, type);
+      void qc.invalidateQueries({ queryKey });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (postId: string) => {
+    if (!window.confirm('Delete this post?')) return;
+    try {
+      await deletePost(postId);
+      toast.success('Post deleted.');
+      void qc.invalidateQueries({ queryKey });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleReport = async (post: Post) => {
+    if (!profile) return;
+    const reason = window.prompt('Why are you reporting this post?');
+    if (!reason?.trim()) return;
+    try {
+      await submitReport({
+        reporterId: profile.uid,
+        targetType: 'post',
+        targetId: post.id,
+        reason: reason.trim(),
+        schoolId: post.schoolId,
+      });
+      toast.success('Report submitted to moderators.');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={sortBy === 'latest' ? 'default' : 'outline'}
+            onClick={() => setSortBy('latest')}
+          >
+            Latest
+          </Button>
+          <Button
+            size="sm"
+            variant={sortBy === 'popular' ? 'default' : 'outline'}
+            onClick={() => setSortBy('popular')}
+          >
+            Popular
+          </Button>
+        </div>
+      </div>
+
+      {/* Composer */}
+      <Card>
+        <CardContent className="p-4">
+          <form onSubmit={handleCreatePost} className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Select
+                value={postType}
+                onChange={(e) => setPostType(e.target.value as PostType)}
+                className="w-44 h-9 text-xs"
+                aria-label="Post type"
+              >
+                <option value="general">General Post</option>
+                <option value="question">Question</option>
+                <option value="idea">Idea</option>
+                <option value="academic_discussion">Academic Discussion</option>
+                <option value="project_update">Project Update</option>
+              </Select>
+              <Input
+                value={hashtagsText}
+                onChange={(e) => setHashtagsText(e.target.value)}
+                placeholder="#calculus #physics"
+                className="h-9 text-xs"
+                aria-label="Hashtags"
+              />
+            </div>
+            <Textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="Share a question, study tip, or idea with fellow students..."
+              className="min-h-[84px]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary">
+                <Paperclip className="h-3.5 w-3.5" />
+                <span>{files.length > 0 ? `${files.length} file(s) attached` : 'Attach image/file'}</span>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf,.txt"
+                  className="sr-only"
+                  onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+                />
+              </label>
+              <Button type="submit" size="sm" disabled={submitting || !content.trim()}>
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Post
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* Posts List */}
+      {(postsQuery.data ?? []).length === 0 ? (
+        <EmptyState
+          icon={MessageCircle}
+          title="No posts yet"
+          description="Start the conversation by sharing a question, idea, or update."
+        />
+      ) : (
+        <div className="space-y-4">
+          {(postsQuery.data ?? []).map((post) => (
+            <Card key={post.id}>
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <Avatar src={post.authorPhotoURL} name={post.authorName} size="md" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{post.authorName || 'Student'}</span>
+                        <Badge variant="secondary" className="text-[11px] capitalize">
+                          {post.type.replace('_', ' ')}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {post.authorSchoolName ? `${post.authorSchoolName} · ` : ''}
+                        {formatRelativeTime(post.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Save post"
+                      onClick={() =>
+                        setSavedIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(post.id)) next.delete(post.id);
+                          else next.add(post.id);
+                          return next;
+                        })
+                      }
+                    >
+                      <Bookmark className={`h-4 w-4 ${savedIds.has(post.id) ? 'fill-primary text-primary' : ''}`} />
+                    </Button>
+                    {post.authorId === profile?.uid ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Delete post"
+                        onClick={() => void handleDelete(post.id)}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Report post"
+                        onClick={() => void handleReport(post)}
+                      >
+                        <Flag className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-3">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed">{post.content}</p>
+
+                {post.hashtags && post.hashtags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {post.hashtags.map((tag) => (
+                      <span key={tag} className="text-xs font-medium text-primary">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {post.media && post.media.length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {post.media.map((m) =>
+                      m.contentType.startsWith('image/') ? (
+                        <img
+                          key={m.url}
+                          src={m.url}
+                          alt={m.name}
+                          className="max-h-64 w-full rounded-lg border border-border object-cover"
+                        />
+                      ) : (
+                        <a
+                          key={m.url}
+                          href={m.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-2 rounded-lg border border-border p-2.5 text-xs font-medium hover:bg-secondary"
+                        >
+                          <Paperclip className="h-4 w-4 text-primary" />
+                          <span className="truncate">{m.name}</span>
+                        </a>
+                      )
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {REACTIONS.map((r) => {
+                      const Icon = r.icon;
+                      const count = post.reactionCounts?.[r.type] ?? 0;
+                      return (
+                        <Button
+                          key={r.type}
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-xs"
+                          onClick={() => void handleReact(post.id, r.type)}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          <span>{r.label}</span>
+                          {count > 0 && <span className="text-muted-foreground">({count})</span>}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setOpenCommentsFor((prev) => (prev === post.id ? null : post.id))}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Comments ({post.commentCount ?? 0})
+                  </Button>
+                </div>
+
+                {openCommentsFor === post.id && <PostCommentsSection postId={post.id} />}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PostCommentsSection({ postId }: { postId: string }) {
+  const { profile } = useAuth();
+  const qc = useQueryClient();
+  const [text, setText] = useState('');
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  const commentsQuery = useQuery({
+    queryKey: ['comments', postId],
+    queryFn: () => fetchComments(postId, 30),
+  });
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !text.trim()) return;
+    setSending(true);
+    try {
+      await addComment({
+        postId,
+        author: profile,
+        content: text.trim(),
+        parentCommentId: replyTo,
+      });
+      setText('');
+      setReplyTo(null);
+      void qc.invalidateQueries({ queryKey: ['comments', postId] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3 rounded-lg bg-secondary/40 p-3">
+      <div className="space-y-2">
+        {(commentsQuery.data ?? []).map((c) => (
+          <div
+            key={c.id}
+            className={`rounded-lg bg-card p-2.5 text-sm border border-border ${c.parentCommentId ? 'ml-6' : ''}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-xs">{c.authorName || 'Student'}</span>
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <span>{formatRelativeTime(c.createdAt)}</span>
+                <button type="button" className="hover:text-primary" onClick={() => setReplyTo(c.id)}>
+                  Reply
+                </button>
+                {c.authorId === profile?.uid && (
+                  <button
+                    type="button"
+                    className="text-destructive hover:underline"
+                    onClick={() =>
+                      void deleteComment(postId, c.id).then(() => qc.invalidateQueries({ queryKey: ['comments', postId] }))
+                    }
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed">{c.content}</p>
+          </div>
+        ))}
+      </div>
+
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={replyTo ? 'Write a reply...' : 'Write a comment...'}
+          className="h-9 text-xs"
+        />
+        <Button type="submit" size="sm" disabled={sending || !text.trim()}>
+          Send
+        </Button>
+      </form>
+    </div>
+  );
+}

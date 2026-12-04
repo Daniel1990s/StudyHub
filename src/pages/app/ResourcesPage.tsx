@@ -1,0 +1,251 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Download, FileText, Flag, Loader2, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { useAuth } from '@/app/providers/AuthProvider';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  fetchResources,
+  getAuthorizedResourceUrl,
+  uploadLearningResource,
+} from '@/services/collaborationService';
+import { submitReport } from '@/services/communityService';
+import { validateResourceFile } from '@/lib/validation/schemas';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+
+export function ResourcesPage() {
+  const { profile } = useAuth();
+  const qc = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [subjectFilter, setSubjectFilter] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [subject, setSubject] = useState('');
+  const [grade, setGrade] = useState('');
+  const [visibility, setVisibility] = useState<'global' | 'school'>('global');
+  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const resourcesQuery = useQuery({
+    queryKey: ['resources', profile?.schoolId],
+    queryFn: () => fetchResources(profile?.schoolId),
+  });
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !file || !title.trim() || !subject.trim()) return;
+    const check = validateResourceFile(file);
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      await uploadLearningResource({
+        uploader: profile,
+        title: title.trim(),
+        description: description.trim(),
+        subject: subject.trim(),
+        grade: grade.trim(),
+        visibility,
+        file,
+      });
+      toast.success('Resource uploaded!');
+      setOpen(false);
+      setTitle('');
+      setDescription('');
+      setSubject('');
+      setFile(null);
+      void qc.invalidateQueries({ queryKey: ['resources'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const filtered = (resourcesQuery.data ?? []).filter((r) => {
+    const matchesSearch =
+      !search.trim() ||
+      r.title.toLowerCase().includes(search.toLowerCase()) ||
+      r.description.toLowerCase().includes(search.toLowerCase());
+    const matchesSub = !subjectFilter.trim() || r.subject.toLowerCase().includes(subjectFilter.toLowerCase());
+    return matchesSearch && matchesSub;
+  });
+
+  return (
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Learning Resources</h1>
+            <p className="text-sm text-muted-foreground">
+              Share and download study notes, slides, worksheets, and reference guides.
+            </p>
+          </div>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Upload className="h-4 w-4" />
+                Upload Resource
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Upload Educational Material</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleUpload} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="resTitle">Title</Label>
+                  <Input id="resTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="resSub">Subject</Label>
+                    <Input id="resSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="resGrade">Grade (optional)</Label>
+                    <Input id="resGrade" value={grade} onChange={(e) => setGrade(e.target.value)} />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="resVis">Visibility</Label>
+                  <Select
+                    id="resVis"
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value as 'global' | 'school')}
+                  >
+                    <option value="global">Global (All approved students)</option>
+                    <option value="school">My School only</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="resDesc">Description</Label>
+                  <Textarea
+                    id="resDesc"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="resFile">File (PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG, WebP — max 20 MB)</Label>
+                  <Input
+                    id="resFile"
+                    type="file"
+                    accept=".pdf,.docx,.pptx,.xlsx,.txt,.png,.jpg,.jpeg,.webp"
+                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    required
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={uploading || !file}>
+                  {uploading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Upload
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Input
+            placeholder="Search resources..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="sm:max-w-xs"
+          />
+          <Input
+            placeholder="Filter by subject..."
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            className="sm:max-w-xs"
+          />
+        </div>
+
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No learning resources yet"
+            description="Upload notes, PDFs, or slides to share with your peers."
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((res) => (
+              <Card key={res.id} className="flex flex-col justify-between">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="secondary">{res.subject}</Badge>
+                    <Badge variant="outline" className="capitalize">
+                      {res.visibility}
+                    </Badge>
+                  </div>
+                  <CardTitle className="mt-2 flex items-center gap-2 text-base">
+                    <FileText className="h-4 w-4 text-primary shrink-0" />
+                    <span className="truncate">{res.title}</span>
+                  </CardTitle>
+                  <CardDescription className="line-clamp-2">{res.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-2 border-t border-border">
+                  <p className="text-xs text-muted-foreground">
+                    By {res.uploaderName || 'Student'} · {(res.fileSize / 1024).toFixed(0)} KB · {res.downloadCount}{' '}
+                    downloads
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      onClick={async () => {
+                        try {
+                          const url = await getAuthorizedResourceUrl(res);
+                          window.open(url, '_blank', 'noopener,noreferrer');
+                          void qc.invalidateQueries({ queryKey: ['resources'] });
+                        } catch (err) {
+                          toast.error(getFriendlyErrorMessage(err));
+                        }
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Report resource"
+                      onClick={() => {
+                        if (!profile) return;
+                        const reason = window.prompt('Reason for reporting this resource:');
+                        if (!reason?.trim()) return;
+                        void submitReport({
+                          reporterId: profile.uid,
+                          targetType: 'resource',
+                          targetId: res.id,
+                          reason: reason.trim(),
+                          schoolId: res.schoolId,
+                        }).then(() => toast.success('Report submitted.'));
+                      }}
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}

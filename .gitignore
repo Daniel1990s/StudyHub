@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+.node/
+
+# Build outputs
+dist/
+functions/lib/
+.vite/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+functions/.env
+functions/.env.*
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+storage-debug.log
+*-export/
+serviceAccountKey.json
+*firebase-adminsdk*.json
+
+# Editor / OS
+.DS_Store
+*.log
+coverage/

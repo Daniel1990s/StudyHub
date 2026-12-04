@@ -1,0 +1,290 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BarChart3, Megaphone, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { useAuth } from '@/app/providers/AuthProvider';
+import { isAdminRole } from '@/constants/roles';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  createAnnouncement,
+  createPoll,
+  fetchAnnouncements,
+  fetchPolls,
+  voteInPoll,
+} from '@/services/productivityService';
+import { formatRelativeTime } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+
+export function AnnouncementsPage() {
+  const { profile, role } = useAuth();
+  const qc = useQueryClient();
+  const [annOpen, setAnnOpen] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+
+  const [annTitle, setAnnTitle] = useState('');
+  const [annContent, setAnnContent] = useState('');
+  const [annScope, setAnnScope] = useState<'global' | 'school'>('school');
+  const [annPriority, setAnnPriority] = useState<'normal' | 'important' | 'urgent'>('normal');
+
+  const [pollTitle, setPollTitle] = useState('');
+  const [pollOptions, setPollOptions] = useState('Option A\nOption B\nOption C');
+
+  const annQuery = useQuery({
+    queryKey: ['announcements', profile?.schoolId],
+    queryFn: () => fetchAnnouncements(profile?.schoolId),
+  });
+  const pollsQuery = useQuery({
+    queryKey: ['polls', profile?.schoolId],
+    queryFn: () => fetchPolls(profile?.schoolId),
+  });
+
+  const handleCreateAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !annTitle.trim() || !annContent.trim()) return;
+    try {
+      await createAnnouncement({
+        title: annTitle.trim(),
+        content: annContent.trim(),
+        scope: role === 'super_admin' ? annScope : 'school',
+        schoolId: profile.schoolId,
+        authorId: profile.uid,
+        authorName: profile.fullName,
+        priority: annPriority,
+      });
+      toast.success('Announcement published.');
+      setAnnOpen(false);
+      setAnnTitle('');
+      setAnnContent('');
+      void qc.invalidateQueries({ queryKey: ['announcements'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleCreatePoll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !pollTitle.trim()) return;
+    const labels = pollOptions
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (labels.length < 2) {
+      toast.error('Provide at least two poll options.');
+      return;
+    }
+    try {
+      await createPoll({
+        title: pollTitle.trim(),
+        optionLabels: labels,
+        allowMultiple: false,
+        scope: 'global',
+        schoolId: profile.schoolId,
+        authorId: profile.uid,
+      });
+      toast.success('Poll created.');
+      setPollOpen(false);
+      setPollTitle('');
+      void qc.invalidateQueries({ queryKey: ['polls'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  return (
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Announcements & Polls</h1>
+            <p className="text-sm text-muted-foreground">Official school/global updates and community polls.</p>
+          </div>
+          <div className="flex gap-2">
+            <Dialog open={pollOpen} onOpenChange={setPollOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline">
+                  <BarChart3 className="h-4 w-4" />
+                  New Poll
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create Community Poll</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleCreatePoll} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pTitle">Question</Label>
+                    <Input id="pTitle" value={pollTitle} onChange={(e) => setPollTitle(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pOpts">Options (one per line)</Label>
+                    <Textarea id="pOpts" value={pollOptions} onChange={(e) => setPollOptions(e.target.value)} required />
+                  </div>
+                  <Button type="submit" className="w-full">
+                    Publish Poll
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+
+            {isAdminRole(role) && (
+              <Dialog open={annOpen} onOpenChange={setAnnOpen}>
+                <DialogTrigger asChild>
+                  <Button>
+                    <Plus className="h-4 w-4" />
+                    New Announcement
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Publish Announcement</DialogTitle>
+                  </DialogHeader>
+                  <form onSubmit={handleCreateAnnouncement} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="aTitle">Title</Label>
+                      <Input id="aTitle" value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} required />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {role === 'super_admin' && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="aScope">Scope</Label>
+                          <Select
+                            id="aScope"
+                            value={annScope}
+                            onChange={(e) => setAnnScope(e.target.value as 'global' | 'school')}
+                          >
+                            <option value="global">Global</option>
+                            <option value="school">My School</option>
+                          </Select>
+                        </div>
+                      )}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="aPrio">Priority</Label>
+                        <Select
+                          id="aPrio"
+                          value={annPriority}
+                          onChange={(e) => setAnnPriority(e.target.value as 'normal' | 'important' | 'urgent')}
+                        >
+                          <option value="normal">Normal</option>
+                          <option value="important">Important</option>
+                          <option value="urgent">Urgent</option>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="aBody">Message</Label>
+                      <Textarea
+                        id="aBody"
+                        value={annContent}
+                        onChange={(e) => setAnnContent(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <Button type="submit" className="w-full">
+                      Publish
+                    </Button>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            )}
+          </div>
+        </div>
+
+        <Tabs defaultValue="announcements">
+          <TabsList>
+            <TabsTrigger value="announcements">Announcements</TabsTrigger>
+            <TabsTrigger value="polls">Polls</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="announcements" className="space-y-3">
+            {(annQuery.data ?? []).length === 0 ? (
+              <EmptyState
+                icon={Megaphone}
+                title="No announcements yet"
+                description="Official school and platform announcements will appear here."
+              />
+            ) : (
+              (annQuery.data ?? []).map((a) => (
+                <Card key={a.id}>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="text-base">{a.title}</CardTitle>
+                      <div className="flex gap-1.5">
+                        <Badge variant="outline" className="capitalize">
+                          {a.scope}
+                        </Badge>
+                        <Badge variant={a.priority === 'urgent' ? 'destructive' : 'secondary'}>{a.priority}</Badge>
+                      </div>
+                    </div>
+                    <CardDescription>
+                      {a.authorName} · {formatRelativeTime(a.createdAt)}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm whitespace-pre-wrap">{a.content}</p>
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </TabsContent>
+
+          <TabsContent value="polls" className="space-y-4">
+            {(pollsQuery.data ?? []).length === 0 ? (
+              <EmptyState icon={BarChart3} title="No active polls" description="Create a poll to gather student feedback." />
+            ) : (
+              (pollsQuery.data ?? []).map((poll) => (
+                <Card key={poll.id}>
+                  <CardHeader>
+                    <CardTitle className="text-base">{poll.title}</CardTitle>
+                    <CardDescription>{poll.totalVotes ?? 0} total votes</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {poll.options.map((opt) => {
+                      const pct =
+                        poll.totalVotes > 0 ? Math.round(((opt.votesCount ?? 0) / poll.totalVotes) * 100) : 0;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            if (!profile) return;
+                            void voteInPoll(poll.id, profile.uid, [opt.id])
+                              .then(() => {
+                                toast.success('Vote recorded!');
+                                void qc.invalidateQueries({ queryKey: ['polls'] });
+                              })
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                          }}
+                          className="w-full rounded-lg border border-border p-2.5 text-left hover:bg-secondary/50 transition-colors"
+                        >
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="font-medium">{opt.label}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {opt.votesCount ?? 0} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                            <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </AppLayout>
+  );
+}

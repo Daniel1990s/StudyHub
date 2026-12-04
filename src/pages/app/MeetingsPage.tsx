@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { LiveKitRoom, VideoConference } from '@livekit/components-react';
+import '@livekit/components-styles';
+import { Loader2, PhoneOff, Plus, Video } from 'lucide-react';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { useAuth } from '@/app/providers/AuthProvider';
+import { isLiveKitConfigured } from '@/lib/firebase/config';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  callCreateMeeting,
+  callEndMeeting,
+  callGenerateLiveKitToken,
+  fetchMeetings,
+} from '@/services/communicationService';
+import { formatDateTime } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+
+export function MeetingsPage() {
+  const { profile } = useAuth();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [duration, setDuration] = useState(45);
+  const [creating, setCreating] = useState(false);
+
+  const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
+
+  const meetingsQuery = useQuery({
+    queryKey: ['meetings', profile?.uid],
+    queryFn: () => fetchMeetings(profile!.uid),
+    enabled: Boolean(profile?.uid),
+  });
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !scheduledAt) return;
+    setCreating(true);
+    try {
+      await callCreateMeeting({
+        title: title.trim(),
+        description: description.trim(),
+        scheduledAt,
+        duration,
+      });
+      toast.success('Meeting scheduled!');
+      setOpen(false);
+      setTitle('');
+      setDescription('');
+      void qc.invalidateQueries({ queryKey: ['meetings'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleJoin = async (meetingId: string) => {
+    if (!isLiveKitConfigured) {
+      toast.error('LiveKit is not configured. Set VITE_LIVEKIT_URL and backend secrets to join video rooms.');
+      return;
+    }
+    try {
+      const { token } = await callGenerateLiveKitToken(meetingId);
+      setActiveToken(token);
+      setActiveMeetingId(meetingId);
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  return (
+    <AppLayout>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Voice & Video Meetings</h1>
+            <p className="text-sm text-muted-foreground">
+              Schedule and join real-time LiveKit study sessions with screen sharing.
+            </p>
+          </div>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="h-4 w-4" />
+                Schedule Meeting
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Schedule Study Meeting</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleCreate} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="mTitle">Meeting Title</Label>
+                  <Input id="mTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="mDesc">Description (optional)</Label>
+                  <Input id="mDesc" value={description} onChange={(e) => setDescription(e.target.value)} />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mDate">Date & Time</Label>
+                    <Input
+                      id="mDate"
+                      type="datetime-local"
+                      value={scheduledAt}
+                      onChange={(e) => setScheduledAt(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mDur">Duration (mins)</Label>
+                    <Input
+                      id="mDur"
+                      type="number"
+                      min={10}
+                      max={240}
+                      value={duration}
+                      onChange={(e) => setDuration(Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+                <Button type="submit" className="w-full" disabled={creating}>
+                  {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Create Meeting
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {!isLiveKitConfigured && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
+            LiveKit server URL (<code>VITE_LIVEKIT_URL</code>) is not configured yet. See{' '}
+            <code>LIVEKIT_SETUP.md</code> to connect your LiveKit Cloud or self-hosted instance.
+          </div>
+        )}
+
+        {activeToken && isLiveKitConfigured ? (
+          <Card className="overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3">
+              <CardTitle className="text-base">Live Meeting Room</CardTitle>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => {
+                  setActiveToken(null);
+                  setActiveMeetingId(null);
+                }}
+              >
+                <PhoneOff className="h-4 w-4" />
+                Leave Room
+              </Button>
+            </CardHeader>
+            <div className="h-[540px] bg-black" data-lk-theme="default">
+              <LiveKitRoom
+                token={activeToken}
+                serverUrl={import.meta.env.VITE_LIVEKIT_URL}
+                connect
+                video
+                audio
+                onDisconnected={() => {
+                  setActiveToken(null);
+                  setActiveMeetingId(null);
+                }}
+              >
+                <VideoConference />
+              </LiveKitRoom>
+            </div>
+          </Card>
+        ) : (meetingsQuery.data ?? []).length === 0 ? (
+          <EmptyState
+            icon={Video}
+            title="No meetings scheduled"
+            description="Schedule a study session or project sync to collaborate live."
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(meetingsQuery.data ?? []).map((m) => (
+              <Card key={m.id}>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <Badge variant={m.status === 'live' ? 'success' : 'secondary'} className="capitalize">
+                      {m.status}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">{m.duration} min</span>
+                  </div>
+                  <CardTitle className="mt-2 text-base">{m.title}</CardTitle>
+                  <CardDescription>{formatDateTime(m.scheduledAt)}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex items-center gap-2">
+                  {m.status !== 'ended' && (
+                    <Button size="sm" className="flex-1" onClick={() => void handleJoin(m.id)}>
+                      <Video className="h-3.5 w-3.5" />
+                      Join
+                    </Button>
+                  )}
+                  {m.hostId === profile?.uid && m.status !== 'ended' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void callEndMeeting(m.id).then(() => {
+                          toast.success('Meeting ended.');
+                          if (activeMeetingId === m.id) setActiveToken(null);
+                          void qc.invalidateQueries({ queryKey: ['meetings'] });
+                        })
+                      }
+                    >
+                      End
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}
