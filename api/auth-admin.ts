@@ -67,6 +67,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { action, ...payload } = req.body ?? {};
     const { db, auth } = getAdminServices();
 
+    if (action === 'listRegistrationRequests') {
+      const caller = await requireApprovedCaller(req);
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+        throw new ApiError(403, 'Admin privileges required.');
+      }
+      const requestedSchoolId = typeof payload.schoolId === 'string' && payload.schoolId ? payload.schoolId : undefined;
+      const effectiveSchoolId = caller.role === 'school_admin' ? caller.schoolId : requestedSchoolId;
+
+      const q = effectiveSchoolId
+        ? db.collection('registrationRequests').where('schoolId', '==', effectiveSchoolId).limit(150)
+        : db.collection('registrationRequests').limit(150);
+
+      const snap = await q.get();
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown> & {
+        id: string;
+        uid?: string;
+        status?: string;
+        emailVerified?: boolean;
+        submittedAt?: { _seconds?: number; seconds?: number };
+      });
+
+      const unflaggedPending = items.filter((r) => r.status === 'pending' && r.emailVerified !== true);
+      if (unflaggedPending.length > 0) {
+        const identifiers = unflaggedPending.slice(0, 100).map((r) => ({ uid: r.uid || r.id }));
+        const usersResult = await auth.getUsers(identifiers).catch(() => ({ users: [] }));
+        const verifiedUids = new Set(usersResult.users.filter((u) => u.emailVerified).map((u) => u.uid));
+        if (verifiedUids.size > 0) {
+          const batch = db.batch();
+          for (const item of items) {
+            const uid = item.uid || item.id;
+            if (verifiedUids.has(uid)) {
+              item.emailVerified = true;
+              batch.set(db.collection('registrationRequests').doc(item.id), { emailVerified: true }, { merge: true });
+              batch.set(db.collection('users').doc(uid), { emailVerified: true }, { merge: true });
+            }
+          }
+          await batch.commit().catch(() => null);
+        }
+      }
+
+      const visible = items
+        .filter((r) => r.status !== 'pending' || r.emailVerified === true)
+        .sort((a, b) => {
+          const ta = a.submittedAt?._seconds ?? a.submittedAt?.seconds ?? 0;
+          const tb = b.submittedAt?._seconds ?? b.submittedAt?.seconds ?? 0;
+          return tb - ta;
+        });
+
+      return res.json({ requests: visible });
+    }
+
     if (action === 'markEmailVerified') {
       const header = req.headers.authorization;
       if (!header || !header.startsWith('Bearer ')) {

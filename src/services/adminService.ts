@@ -117,19 +117,27 @@ export async function fetchPlatformOverviewStats(schoolId?: string) {
 }
 
 export async function fetchRegistrationRequests(schoolId?: string): Promise<RegistrationRequest[]> {
-  const db = requireDb();
-  const q = schoolId
-    ? query(collection(db, 'registrationRequests'), where('schoolId', '==', schoolId), limit(150))
-    : query(collection(db, 'registrationRequests'), limit(150));
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }) as RegistrationRequest & { emailVerified?: boolean })
-    .filter((r) => r.status !== 'pending' || r.emailVerified !== false)
-    .sort((a, b) => {
-      const ta = (a.submittedAt as { seconds?: number } | undefined)?.seconds ?? 0;
-      const tb = (b.submittedAt as { seconds?: number } | undefined)?.seconds ?? 0;
-      return tb - ta;
+  try {
+    const res = await callApi<{ requests: RegistrationRequest[] }>('/api/auth-admin', {
+      action: 'listRegistrationRequests',
+      ...(schoolId ? { schoolId } : {}),
     });
+    return res.requests ?? [];
+  } catch {
+    const db = requireDb();
+    const q = schoolId
+      ? query(collection(db, 'registrationRequests'), where('schoolId', '==', schoolId), limit(150))
+      : query(collection(db, 'registrationRequests'), limit(150));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }) as RegistrationRequest & { emailVerified?: boolean })
+      .filter((r) => r.status !== 'pending' || r.emailVerified === true)
+      .sort((a, b) => {
+        const ta = (a.submittedAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.submittedAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+  }
 }
 
 export async function fetchAdminUsers(schoolId?: string): Promise<UserProfile[]> {
