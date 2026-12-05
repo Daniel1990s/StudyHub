@@ -41,8 +41,8 @@ export function CalendarPage() {
   const [startAt, setStartAt] = useState('');
 
   const eventsQuery = useQuery({
-    queryKey: ['calendar-events', profile?.schoolId],
-    queryFn: () => fetchCalendarEvents(profile?.schoolId),
+    queryKey: ['calendar-events', profile?.schoolId, profile?.uid],
+    queryFn: () => fetchCalendarEvents(profile?.schoolId, profile?.uid),
   });
 
   const filteredEvents = useMemo(

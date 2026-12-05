@@ -27,12 +27,45 @@ import type {
 } from '@/types';
 
 // Calendar & Events
-export async function fetchCalendarEvents(schoolId?: string): Promise<CalendarEvent[]> {
+export async function fetchCalendarEvents(schoolId?: string, uid?: string): Promise<CalendarEvent[]> {
   const db = requireDb();
-  const snap = await getDocs(query(collection(db, 'events'), orderBy('startAt', 'asc'), limit(100)));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }) as CalendarEvent)
-    .filter((ev) => ev.scope === 'global' || ev.scope === 'personal' || (schoolId && ev.schoolId === schoolId));
+  const queries = [
+    getDocs(query(collection(db, 'events'), where('scope', '==', 'global'), orderBy('startAt', 'asc'), limit(50))),
+  ];
+  if (schoolId) {
+    queries.push(
+      getDocs(
+        query(
+          collection(db, 'events'),
+          where('scope', '==', 'school'),
+          where('schoolId', '==', schoolId),
+          orderBy('startAt', 'asc'),
+          limit(50)
+        )
+      )
+    );
+  }
+  if (uid) {
+    queries.push(
+      getDocs(
+        query(
+          collection(db, 'events'),
+          where('scope', '==', 'personal'),
+          where('createdBy', '==', uid),
+          orderBy('startAt', 'asc'),
+          limit(50)
+        )
+      )
+    );
+  }
+  const snapshots = await Promise.all(queries);
+  const map = new Map<string, CalendarEvent>();
+  for (const snap of snapshots) {
+    for (const d of snap.docs) {
+      map.set(d.id, { id: d.id, ...d.data() } as CalendarEvent);
+    }
+  }
+  return Array.from(map.values());
 }
 
 export async function createCalendarEvent(params: {
@@ -100,10 +133,23 @@ export async function createAnnouncement(params: {
 // Polls
 export async function fetchPolls(schoolId?: string): Promise<Poll[]> {
   const db = requireDb();
-  const snap = await getDocs(query(collection(db, 'polls'), orderBy('createdAt', 'desc'), limit(30)));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }) as Poll)
-    .filter((p) => p.scope === 'global' || (schoolId && p.schoolId === schoolId));
+  const globalSnap = await getDocs(
+    query(collection(db, 'polls'), where('scope', '==', 'global'), orderBy('createdAt', 'desc'), limit(30))
+  );
+  const items = globalSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Poll);
+  if (schoolId) {
+    const schoolSnap = await getDocs(
+      query(
+        collection(db, 'polls'),
+        where('scope', '==', 'school'),
+        where('schoolId', '==', schoolId),
+        orderBy('createdAt', 'desc'),
+        limit(20)
+      )
+    );
+    items.push(...schoolSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Poll));
+  }
+  return items;
 }
 
 export async function createPoll(params: {
