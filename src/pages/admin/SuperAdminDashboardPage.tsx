@@ -33,6 +33,7 @@ import {
   callAssignProjectLeader,
   callAssignSchoolAdmin,
   callCreateSchool,
+  callErasePendingUsers,
   callReactivateUser,
   callRejectRegistration,
   callReviewReport,
@@ -113,6 +114,17 @@ export function SuperAdminDashboardPage() {
     try {
       await callRejectRegistration(uid, note);
       toast.success('Registration rejected.');
+      invalidateAll();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleErasePending = async () => {
+    if (!window.confirm('Erase all pending users from the database and Auth so they can register again?')) return;
+    try {
+      const res = await callErasePendingUsers();
+      toast.success(`Erased ${res.erasedCount} pending user(s). They can now register as new.`);
       invalidateAll();
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
@@ -286,18 +298,24 @@ export function SuperAdminDashboardPage() {
           </TabsContent>
 
           <TabsContent value="approvals" className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'pending', 'approved', 'rejected'] as const).map((statusKey) => (
-                <Button
-                  key={statusKey}
-                  size="sm"
-                  variant={approvalFilter === statusKey ? 'default' : 'outline'}
-                  onClick={() => setApprovalFilter(statusKey)}
-                  className="capitalize"
-                >
-                  {statusKey}
-                </Button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'pending', 'approved', 'rejected'] as const).map((statusKey) => (
+                  <Button
+                    key={statusKey}
+                    size="sm"
+                    variant={approvalFilter === statusKey ? 'default' : 'outline'}
+                    onClick={() => setApprovalFilter(statusKey)}
+                    className="capitalize"
+                  >
+                    {statusKey}
+                  </Button>
+                ))}
+              </div>
+              <Button size="sm" variant="destructive" onClick={() => void handleErasePending()}>
+                <UserX className="h-4 w-4" />
+                Erase All Pending
+              </Button>
             </div>
             {(requestsQuery.data ?? []).filter((r) => approvalFilter === 'all' || r.status === approvalFilter).length === 0 ? (
               <EmptyState

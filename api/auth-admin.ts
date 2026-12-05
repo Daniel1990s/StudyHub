@@ -118,6 +118,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ requests: visible });
     }
 
+    if (action === 'erasePendingUsers') {
+      const caller = await requireSuperAdmin(req);
+      const [pendingReqsSnap, pendingUsersSnap] = await Promise.all([
+        db.collection('registrationRequests').where('status', '==', 'pending').get(),
+        db.collection('users').where('accountStatus', '==', 'pending').get(),
+      ]);
+
+      const pendingUids = new Set<string>();
+      for (const d of pendingReqsSnap.docs) {
+        pendingUids.add((d.data().uid as string | undefined) || d.id);
+      }
+      for (const d of pendingUsersSnap.docs) {
+        const data = d.data();
+        if (data.role !== 'super_admin' && data.role !== 'school_admin') {
+          pendingUids.add(d.id);
+        }
+      }
+
+      let erasedCount = 0;
+      for (const uid of pendingUids) {
+        const userSnap = await db.collection('users').doc(uid).get();
+        const userData = userSnap.data();
+        if (userData && (userData.role === 'super_admin' || userData.role === 'school_admin' || userData.accountStatus === 'approved')) {
+          continue;
+        }
+        await auth.deleteUser(uid).catch(() => null);
+        await db.collection('users').doc(uid).delete().catch(() => null);
+        await db.collection('registrationRequests').doc(uid).delete().catch(() => null);
+        erasedCount += 1;
+      }
+
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'ERASE_PENDING_USERS',
+        targetType: 'system',
+        targetId: 'pending_users',
+        scope: 'global',
+        metadata: { erasedCount },
+      });
+
+      return res.json({ erasedCount });
+    }
+
     if (action === 'markEmailVerified') {
       const header = req.headers.authorization;
       if (!header || !header.startsWith('Bearer ')) {

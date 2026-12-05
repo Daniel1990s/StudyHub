@@ -28,6 +28,10 @@ export async function callRejectRegistration(uid: string, note?: string) {
   return callApi('/api/auth-admin', { action: 'rejectRegistration', uid, note });
 }
 
+export async function callErasePendingUsers() {
+  return callApi<{ erasedCount: number }>('/api/auth-admin', { action: 'erasePendingUsers' });
+}
+
 export async function callSuspendUser(uid: string, reason?: string) {
   return callApi('/api/auth-admin', { action: 'suspendUser', uid, reason });
 }
