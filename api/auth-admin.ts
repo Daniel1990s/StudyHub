@@ -79,14 +79,61 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? db.collection('registrationRequests').where('schoolId', '==', effectiveSchoolId).limit(150)
         : db.collection('registrationRequests').limit(150);
 
-      const snap = await q.get();
-      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown> & {
-        id: string;
-        uid?: string;
-        status?: string;
-        emailVerified?: boolean;
-        submittedAt?: { _seconds?: number; seconds?: number };
-      });
+      const [snap, pendingUsersSnap] = await Promise.all([
+        q.get(),
+        effectiveSchoolId
+          ? db
+              .collection('users')
+              .where('accountStatus', '==', 'pending')
+              .where('schoolId', '==', effectiveSchoolId)
+              .limit(150)
+              .get()
+          : db.collection('users').where('accountStatus', '==', 'pending').limit(150).get(),
+      ]);
+
+      const itemsMap = new Map<
+        string,
+        Record<string, unknown> & {
+          id: string;
+          uid?: string;
+          status?: string;
+          emailVerified?: boolean;
+          submittedAt?: { _seconds?: number; seconds?: number };
+        }
+      >();
+
+      for (const d of snap.docs) {
+        itemsMap.set(d.id, {
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        });
+      }
+
+      // Backfill any pending users in `users` missing from `registrationRequests`
+      for (const u of pendingUsersSnap.docs) {
+        if (itemsMap.has(u.id)) continue;
+        const ud = u.data();
+        if (ud.role === 'super_admin' || ud.role === 'school_admin') continue;
+        const backfilled = {
+          uid: u.id,
+          fullName: ud.fullName ?? 'Student',
+          email: ud.email ?? '',
+          schoolId: ud.schoolId ?? '',
+          schoolName: ud.schoolName ?? '',
+          grade: ud.grade ?? '',
+          department: ud.department ?? '',
+          section: ud.section ?? '',
+          bio: ud.bio ?? '',
+          interests: Array.isArray(ud.interests) ? ud.interests : [],
+          emailVerified: Boolean(ud.emailVerified),
+          status: 'pending',
+          submittedAt: ud.createdAt ?? FieldValue.serverTimestamp(),
+        };
+        await db.collection('registrationRequests').doc(u.id).set(backfilled, { merge: true }).catch(() => null);
+        itemsMap.set(u.id, { id: u.id, ...backfilled });
+      }
+
+      const items = Array.from(itemsMap.values());
 
       const unflaggedPending = items.filter((r) => r.status === 'pending' && r.emailVerified !== true);
       if (unflaggedPending.length > 0) {
