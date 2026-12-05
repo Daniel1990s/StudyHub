@@ -80,8 +80,24 @@ export function MeetingsPage() {
     }
   };
 
+  const requestMediaPermissions = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      stream.getTracks().forEach((t) => t.stop());
+    } catch {
+      try {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioOnly.getTracks().forEach((t) => t.stop());
+      } catch {
+        toast.info('Please allow camera and microphone access in your browser for the meeting.');
+      }
+    }
+  };
+
   const handleJoin = async (meetingId: string, hostId?: string) => {
     try {
+      await requestMediaPermissions();
       const res = await callGenerateLiveKitToken(meetingId);
       setActiveRoomName(res.roomName);
       setActiveMeetingId(meetingId);
@@ -238,7 +254,8 @@ export function MeetingsPage() {
               <iframe
                 title="Live Meeting"
                 src={getVdoRoomUrl(activeRoomName, activeIsHost)}
-                allow="camera; microphone; fullscreen; display-capture; autoplay"
+                allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *; speaker-selection *"
+                allowFullScreen
                 className="h-full w-full border-0"
               />
             </div>
