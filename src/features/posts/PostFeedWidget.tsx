@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Paperclip,
   Send,
+  Smile,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -51,6 +52,16 @@ const REACTION_EMOJI_MAP: Record<ReactionType, string> = Object.fromEntries(
   REACTIONS.map((r) => [r.type, r.emoji])
 ) as Record<ReactionType, string>;
 
+const COMMENT_EMOJI_GROUPS: { label: string; emojis: string[] }[] = [
+  { label: 'Happy & Joy', emojis: ['😀', '😄', '😁', '😆', '😂', '🤣', '😊', '🥳', '🤩', '😎'] },
+  { label: 'Satisfied & Proud', emojis: ['😌', '😇', '🥰', '😍', '🤗', '🤝', '👌', '✅', '💯', '🏆'] },
+  { label: 'Angry & Frustrated', emojis: ['😠', '😡', '🤬', '😤', '😒', '🙄', '😑', '💢', '😣', '😫'] },
+  { label: 'Jealous & Skeptical', emojis: ['😒', '🤨', '🧐', '😏', '👀', '😬', '🫣', '🫤', '🤫', '🤥'] },
+  { label: 'Terrified & Shocked', emojis: ['😱', '😨', '😰', '😧', '😦', '😮', '😲', '🤯', '🥶', '😵'] },
+  { label: 'Sad & Tired', emojis: ['😢', '😭', '😔', '😞', '🥺', '💔', '😴', '🥱', '🤕', '🤒'] },
+  { label: 'Study & Reactions', emojis: ['👍', '👏', '🙌', '🙏', '🔥', '🌟', '💡', '📚', '📝', '🎓'] },
+];
+
 export function PostFeedWidget({
   visibility,
   schoolId,
@@ -76,6 +87,22 @@ export function PostFeedWidget({
   const [openTrayFor, setOpenTrayFor] = useState<string | null>(null);
   const [reactionsModalPostId, setReactionsModalPostId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const trayCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openReactionTray = (postId: string) => {
+    if (trayCloseTimer.current) {
+      clearTimeout(trayCloseTimer.current);
+      trayCloseTimer.current = null;
+    }
+    setOpenTrayFor(postId);
+  };
+
+  const scheduleCloseTray = (postId: string) => {
+    if (trayCloseTimer.current) clearTimeout(trayCloseTimer.current);
+    trayCloseTimer.current = setTimeout(() => {
+      setOpenTrayFor((prev) => (prev === postId ? null : prev));
+    }, 750);
+  };
 
   const queryKey = ['posts', visibility, schoolId, projectId, groupId, sortBy];
   const postsQuery = useQuery({
@@ -383,8 +410,8 @@ export function PostFeedWidget({
                       {/* Facebook-style hover/tap reaction picker */}
                       <div
                         className="relative"
-                        onMouseEnter={() => setOpenTrayFor(post.id)}
-                        onMouseLeave={() => setOpenTrayFor((prev) => (prev === post.id ? null : prev))}
+                        onMouseEnter={() => openReactionTray(post.id)}
+                        onMouseLeave={() => scheduleCloseTray(post.id)}
                       >
                         {openTrayFor === post.id && (
                           <div
@@ -548,6 +575,7 @@ function PostCommentsSection({ postId }: { postId: string }) {
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
   const commentsQuery = useQuery({
     queryKey: ['comments', postId],
@@ -567,6 +595,7 @@ function PostCommentsSection({ postId }: { postId: string }) {
       });
       setText('');
       setReplyTo(null);
+      setShowEmojiPicker(false);
       void qc.invalidateQueries({ queryKey: ['comments', postId] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
@@ -608,17 +637,51 @@ function PostCommentsSection({ postId }: { postId: string }) {
         ))}
       </div>
 
-      <form onSubmit={handleAdd} className="flex gap-2">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={replyTo ? 'Write a reply...' : 'Write a comment...'}
-          className="h-9 text-xs"
-        />
-        <Button type="submit" size="sm" disabled={sending || !text.trim()}>
-          Send
-        </Button>
-      </form>
+      <div className="relative">
+        {showEmojiPicker && (
+          <div className="mb-2 rounded-xl border border-border bg-card p-3 shadow-lg max-h-56 overflow-y-auto space-y-2.5">
+            {COMMENT_EMOJI_GROUPS.map((group) => (
+              <div key={group.label}>
+                <p className="text-[11px] font-semibold text-muted-foreground mb-1">{group.label}</p>
+                <div className="flex flex-wrap gap-1">
+                  {group.emojis.map((emoji) => (
+                    <button
+                      key={`${group.label}-${emoji}`}
+                      type="button"
+                      onClick={() => setText((prev) => `${prev}${emoji}`)}
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-secondary transition-transform hover:scale-110"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <form onSubmit={handleAdd} className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Insert emoji"
+            title="Insert emoji"
+            className="h-9 w-9 shrink-0"
+            onClick={() => setShowEmojiPicker((prev) => !prev)}
+          >
+            <Smile className="h-4 w-4" />
+          </Button>
+          <Input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={replyTo ? 'Write a reply...' : 'Write a comment...'}
+            className="h-9 text-xs"
+          />
+          <Button type="submit" size="sm" disabled={sending || !text.trim()}>
+            Send
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }
