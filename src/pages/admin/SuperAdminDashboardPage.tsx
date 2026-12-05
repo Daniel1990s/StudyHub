@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { db, isFirebaseConfigured } from '@/lib/firebase/config';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   Building2,
@@ -53,6 +56,8 @@ import type { PlatformSettings } from '@/types';
 
 export function SuperAdminDashboardPage() {
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'overview';
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [schoolName, setSchoolName] = useState('');
@@ -67,6 +72,21 @@ export function SuperAdminDashboardPage() {
   const reportsQuery = useQuery({ queryKey: ['admin-reports'], queryFn: () => fetchReports() });
   const auditQuery = useQuery({ queryKey: ['admin-audit'], queryFn: () => fetchAuditLogs() });
   const settingsQuery = useQuery({ queryKey: ['platform-settings'], queryFn: fetchPlatformSettings });
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    const unsub = onSnapshot(
+      collection(db, 'registrationRequests'),
+      () => {
+        void qc.invalidateQueries({ queryKey: ['admin-requests'] });
+        void qc.invalidateQueries({ queryKey: ['admin-stats'] });
+      },
+      () => null
+    );
+    return () => unsub();
+  }, [qc]);
+
+  const pendingRequests = (requestsQuery.data ?? []).filter((r) => r.status === 'pending');
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ['admin-stats'] });
@@ -165,10 +185,17 @@ export function SuperAdminDashboardPage() {
           </div>
         </div>
 
-        <Tabs defaultValue="overview">
+        <Tabs value={activeTab} onValueChange={(v) => setSearchParams({ tab: v }, { replace: true })}>
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="approvals">Registrations</TabsTrigger>
+            <TabsTrigger value="approvals">
+              Registrations
+              {pendingRequests.length > 0 && (
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                  {pendingRequests.length}
+                </span>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="schools">Universities</TabsTrigger>
             <TabsTrigger value="users">Users & Roles</TabsTrigger>
             <TabsTrigger value="moderation">Moderation</TabsTrigger>
@@ -177,6 +204,47 @@ export function SuperAdminDashboardPage() {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6">
+            {pendingRequests.length > 0 && (
+              <Card className="border-primary/40">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-base">Pending Registration Requests ({pendingRequests.length})</CardTitle>
+                      <CardDescription>New verified students waiting for approval.</CardDescription>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setSearchParams({ tab: 'approvals' })}>
+                      View all
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {pendingRequests.slice(0, 5).map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <p className="font-semibold text-sm">{req.fullName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {req.email} · {req.schoolName || req.schoolId} · {req.grade}
+                          {req.department ? ` · ${req.department}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button size="sm" onClick={() => void handleApprove(req.uid)}>
+                          <Check className="h-4 w-4" />
+                          Approve
+                        </Button>
+                        <Button size="sm" variant="destructive" onClick={() => void handleReject(req.uid)}>
+                          <X className="h-4 w-4" />
+                          Reject
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 { label: 'Total Users', value: stats?.totalUsers ?? 0 },

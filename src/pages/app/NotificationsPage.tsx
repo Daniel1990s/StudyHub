@@ -49,9 +49,9 @@ export function NotificationsPage() {
     if (t === 'conversation' || type === 'new_direct_message' || type === 'new_group_message') {
       return { route: '/app/messages', label: 'Messages' };
     }
-    if (t === 'registration' || type === 'registration_request') {
+    if (t === 'admin_approvals' || t === 'registration' || type === 'new_registration' || type === 'registration_request') {
       return {
-        route: role === 'super_admin' ? '/app/admin/super' : '/app/admin/school',
+        route: role === 'super_admin' ? '/app/admin/super?tab=approvals' : '/app/admin/school',
         label: 'Approvals',
       };
     }

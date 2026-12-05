@@ -85,15 +85,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const alreadyVerified = reqSnap.exists && reqSnap.data()?.emailVerified === true;
 
       await userRef.set({ emailVerified: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const userData = userSnap.data() ?? {};
       if (reqSnap.exists) {
         await reqRef.set({ emailVerified: true }, { merge: true });
+      } else if (userSnap.exists && (userData.accountStatus ?? 'pending') === 'pending') {
+        await reqRef.set({
+          uid,
+          fullName: userData.fullName ?? 'Student',
+          email: userData.email ?? decoded.email ?? '',
+          schoolId: userData.schoolId ?? '',
+          schoolName: userData.schoolName ?? '',
+          grade: userData.grade ?? '',
+          department: userData.department ?? '',
+          section: userData.section ?? '',
+          bio: userData.bio ?? '',
+          interests: Array.isArray(userData.interests) ? userData.interests : [],
+          emailVerified: true,
+          status: 'pending',
+          submittedAt: FieldValue.serverTimestamp(),
+        });
       }
 
       if (alreadyVerified) {
         return res.json({ emailVerified: true, alreadyVerified: true });
       }
 
-      const userData = userSnap.data() ?? {};
       const schoolId = userData.schoolId as string | undefined;
       const fullName = (userData.fullName as string | undefined) || 'A new student';
 
