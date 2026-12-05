@@ -48,7 +48,17 @@ export function VerifyEmailPage() {
     try {
       const verified = await refreshAuth();
       if (verified) {
-        await callApi('/api/auth-admin', { action: 'markEmailVerified' });
+        let pendingProfile: Record<string, unknown> | undefined;
+        try {
+          const raw = sessionStorage.getItem(`studyhub_pending_reg_${firebaseUser.uid}`);
+          if (raw) pendingProfile = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+          // ignore
+        }
+        await callApi('/api/auth-admin', {
+          action: 'markEmailVerified',
+          ...(pendingProfile ? { fallbackProfile: pendingProfile } : {}),
+        });
         toast.success('Email & human verification complete! Waiting for admin approval.');
         navigate('/pending-approval');
       } else {

@@ -65,16 +65,24 @@ export async function registerStudent(payload: RegisterPayload) {
   const credential = await createUserWithEmailAndPassword(auth, payload.email, payload.password);
   const user = credential.user;
 
-  let photoURL = '';
-  if (payload.photoFile) {
-    const uploaded = await uploadFileToStorage(payload.photoFile, `avatars/${user.uid}`);
-    photoURL = uploaded.url;
+  try {
+    sessionStorage.setItem(
+      `studyhub_pending_reg_${user.uid}`,
+      JSON.stringify({
+        fullName: payload.fullName,
+        email: payload.email,
+        schoolId: payload.schoolId,
+        schoolName: payload.schoolName || '',
+        grade: payload.grade,
+        department: payload.department || '',
+        section: payload.section || '',
+        bio: payload.bio || '',
+        interests: payload.interests ?? [],
+      })
+    );
+  } catch {
+    // ignore storage quota errors
   }
-
-  await updateProfile(user, {
-    displayName: payload.fullName,
-    ...(photoURL ? { photoURL } : {}),
-  });
 
   const usernameBase = payload.fullName
     .toLowerCase()
@@ -91,7 +99,7 @@ export async function registerStudent(payload: RegisterPayload) {
     fullName: payload.fullName,
     username,
     email: payload.email,
-    photoURL: photoURL || '',
+    photoURL: '',
     schoolId: payload.schoolId,
     schoolName: payload.schoolName || '',
     grade: payload.grade,
@@ -133,7 +141,18 @@ export async function registerStudent(payload: RegisterPayload) {
   });
 
   await batch.commit();
+  await updateProfile(user, { displayName: payload.fullName }).catch(() => null);
   await sendEmailVerification(user);
+
+  if (payload.photoFile) {
+    try {
+      const uploaded = await uploadFileToStorage(payload.photoFile, `avatars/${user.uid}`);
+      await updateProfile(user, { photoURL: uploaded.url }).catch(() => null);
+      await setDoc(userRef, { photoURL: uploaded.url, updatedAt: serverTimestamp() }, { merge: true }).catch(() => null);
+    } catch {
+      // Photo upload is optional during registration
+    }
+  }
 
   return user;
 }

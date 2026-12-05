@@ -79,7 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? db.collection('registrationRequests').where('schoolId', '==', effectiveSchoolId).limit(150)
         : db.collection('registrationRequests').limit(150);
 
-      const [snap, pendingUsersSnap] = await Promise.all([
+      const [snap, pendingUsersSnap, verifiedUsersSnap] = await Promise.all([
         q.get(),
         effectiveSchoolId
           ? db
@@ -89,6 +89,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               .limit(150)
               .get()
           : db.collection('users').where('accountStatus', '==', 'pending').limit(150).get(),
+        !effectiveSchoolId
+          ? db.collection('users').where('emailVerified', '==', true).limit(150).get()
+          : Promise.resolve(null),
       ]);
 
       const itemsMap = new Map<
@@ -109,27 +112,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      // Backfill any pending users in `users` missing from `registrationRequests`
-      for (const u of pendingUsersSnap.docs) {
+      // Backfill any pending or partial users in `users` missing from `registrationRequests`
+      const candidateUserDocs = [...pendingUsersSnap.docs, ...(verifiedUsersSnap?.docs ?? [])];
+      for (const u of candidateUserDocs) {
         if (itemsMap.has(u.id)) continue;
         const ud = u.data();
         if (ud.role === 'super_admin' || ud.role === 'school_admin') continue;
+        if (ud.accountStatus === 'approved') continue;
+
+        let authEmail = (ud.email as string | undefined) ?? '';
+        let authName = (ud.fullName as string | undefined) ?? '';
+        let authVerified = Boolean(ud.emailVerified);
+        if (!authEmail || !authName) {
+          const authRec = await auth.getUser(u.id).catch(() => null);
+          if (authRec) {
+            authEmail = authEmail || authRec.email || '';
+            authName = authName || authRec.displayName || authEmail.split('@')[0] || 'Student';
+            authVerified = authVerified || authRec.emailVerified;
+          }
+        }
+
         const backfilled = {
           uid: u.id,
-          fullName: ud.fullName ?? 'Student',
-          email: ud.email ?? '',
-          schoolId: ud.schoolId ?? '',
-          schoolName: ud.schoolName ?? '',
-          grade: ud.grade ?? '',
-          department: ud.department ?? '',
-          section: ud.section ?? '',
-          bio: ud.bio ?? '',
+          fullName: authName || 'Student',
+          email: authEmail,
+          schoolId: (ud.schoolId as string | undefined) ?? '',
+          schoolName: (ud.schoolName as string | undefined) ?? '',
+          grade: (ud.grade as string | undefined) ?? '',
+          department: (ud.department as string | undefined) ?? '',
+          section: (ud.section as string | undefined) ?? '',
+          bio: (ud.bio as string | undefined) ?? '',
           interests: Array.isArray(ud.interests) ? ud.interests : [],
-          emailVerified: Boolean(ud.emailVerified),
+          emailVerified: authVerified,
           status: 'pending',
-          submittedAt: ud.createdAt ?? FieldValue.serverTimestamp(),
+          submittedAt: ud.createdAt ?? ud.updatedAt ?? FieldValue.serverTimestamp(),
         };
         await db.collection('registrationRequests').doc(u.id).set(backfilled, { merge: true }).catch(() => null);
+        if (!ud.accountStatus) {
+          await db
+            .collection('users')
+            .doc(u.id)
+            .set(
+              {
+                uid: u.id,
+                fullName: backfilled.fullName,
+                email: backfilled.email,
+                role: 'student',
+                accountStatus: 'pending',
+                emailVerified: authVerified,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            )
+            .catch(() => null);
+        }
         itemsMap.set(u.id, { id: u.id, ...backfilled });
       }
 
@@ -225,17 +261,55 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const reqRef = db.collection('registrationRequests').doc(uid);
       const [userSnap, reqSnap] = await Promise.all([userRef.get(), reqRef.get()]);
       const alreadyVerified = reqSnap.exists && reqSnap.data()?.emailVerified === true;
+      const fallback = (payload.fallbackProfile as Record<string, unknown> | undefined) ?? {};
 
-      await userRef.set({ emailVerified: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      const userData = userSnap.data() ?? {};
+      const existingUser = userSnap.data() ?? {};
+      const resolvedFullName =
+        (existingUser.fullName as string | undefined) ||
+        (fallback.fullName as string | undefined) ||
+        authUser.displayName ||
+        authUser.email?.split('@')[0] ||
+        'Student';
+      const resolvedEmail =
+        (existingUser.email as string | undefined) ||
+        (fallback.email as string | undefined) ||
+        authUser.email ||
+        '';
+      const resolvedSchoolId =
+        (existingUser.schoolId as string | undefined) || (fallback.schoolId as string | undefined) || '';
+
+      await userRef.set(
+        {
+          uid,
+          ...(!existingUser.fullName ? { fullName: resolvedFullName } : {}),
+          ...(!existingUser.email ? { email: resolvedEmail } : {}),
+          ...(!existingUser.schoolId && resolvedSchoolId ? { schoolId: resolvedSchoolId } : {}),
+          ...(!existingUser.schoolName && fallback.schoolName ? { schoolName: fallback.schoolName } : {}),
+          ...(!existingUser.grade && fallback.grade ? { grade: fallback.grade } : {}),
+          ...(!existingUser.department && fallback.department ? { department: fallback.department } : {}),
+          ...(!existingUser.section && fallback.section ? { section: fallback.section } : {}),
+          ...(!existingUser.role ? { role: 'student' } : {}),
+          ...(!existingUser.accountStatus ? { accountStatus: 'pending' } : {}),
+          emailVerified: true,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      const userData = {
+        ...fallback,
+        ...existingUser,
+        fullName: resolvedFullName,
+        email: resolvedEmail,
+        schoolId: resolvedSchoolId,
+      } as Record<string, unknown>;
       if (reqSnap.exists) {
         await reqRef.set({ emailVerified: true }, { merge: true });
-      } else if (userSnap.exists && (userData.accountStatus ?? 'pending') === 'pending') {
+      } else if ((userData.accountStatus ?? 'pending') === 'pending') {
         await reqRef.set({
           uid,
-          fullName: userData.fullName ?? 'Student',
-          email: userData.email ?? decoded.email ?? '',
-          schoolId: userData.schoolId ?? '',
+          fullName: resolvedFullName,
+          email: resolvedEmail,
+          schoolId: resolvedSchoolId,
           schoolName: userData.schoolName ?? '',
           grade: userData.grade ?? '',
           department: userData.department ?? '',
