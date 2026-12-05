@@ -8,7 +8,7 @@ import {
   getAdminServices,
   handleApiError,
   requireApprovedCaller,
-} from './_lib/firebaseAdmin';
+} from './_lib/firebaseAdmin.js';
 
 const createMeetingSchema = z.object({
   title: z.string().trim().min(3).max(100),
