@@ -73,6 +73,7 @@ export function PostFeedWidget({
   const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [openCommentsFor, setOpenCommentsFor] = useState<string | null>(null);
+  const [openTrayFor, setOpenTrayFor] = useState<string | null>(null);
   const [reactionsModalPostId, setReactionsModalPostId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
 
@@ -343,55 +344,146 @@ export function PostFeedWidget({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {REACTIONS.map((r) => {
-                      const count = post.reactionCounts?.[r.type] ?? 0;
-                      const isHelpfulHighlight = r.highlight && count > 0;
-                      return (
-                        <Button
-                          key={r.type}
+                <div className="space-y-2 pt-2 border-t border-border">
+                  {/* Reaction summary row */}
+                  {(() => {
+                    const activeReactions = REACTIONS.filter((r) => (post.reactionCounts?.[r.type] ?? 0) > 0);
+                    const totalReactions = activeReactions.reduce(
+                      (sum, r) => sum + (post.reactionCounts?.[r.type] ?? 0),
+                      0
+                    );
+                    if (totalReactions === 0) return null;
+                    const canViewReactors = post.authorId === profile?.uid || role === 'super_admin';
+                    return (
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <button
                           type="button"
-                          variant={isHelpfulHighlight ? 'secondary' : 'ghost'}
-                          size="sm"
-                          title={r.label}
-                          className={`h-8 px-2 text-xs gap-1 ${
-                            isHelpfulHighlight
-                              ? 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                              : ''
+                          disabled={!canViewReactors}
+                          onClick={() => canViewReactors && setReactionsModalPostId(post.id)}
+                          className={`inline-flex items-center gap-1.5 ${
+                            canViewReactors ? 'hover:text-foreground hover:underline cursor-pointer' : 'cursor-default'
                           }`}
-                          onClick={() => void handleReact(post.id, r.type)}
                         >
-                          <span aria-hidden="true">{r.emoji}</span>
-                          {r.highlight && <span className="font-medium">{r.label}</span>}
-                          {count > 0 && <span className="text-muted-foreground">{count}</span>}
+                          <span className="inline-flex items-center -space-x-0.5">
+                            {activeReactions.slice(0, 5).map((r) => (
+                              <span key={r.type} title={`${r.label}: ${post.reactionCounts?.[r.type] ?? 0}`}>
+                                {r.emoji}
+                              </span>
+                            ))}
+                          </span>
+                          <span>{totalReactions}</span>
+                          {canViewReactors && <span className="text-[11px] opacity-80">· View who reacted</span>}
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {/* Facebook-style hover/tap reaction picker */}
+                      <div
+                        className="relative"
+                        onMouseEnter={() => setOpenTrayFor(post.id)}
+                        onMouseLeave={() => setOpenTrayFor((prev) => (prev === post.id ? null : prev))}
+                      >
+                        {openTrayFor === post.id && (
+                          <div
+                            role="toolbar"
+                            aria-label="Choose a reaction"
+                            className="absolute bottom-full left-0 z-20 mb-1.5 flex items-center gap-1 rounded-full border border-border bg-card px-2 py-1.5 shadow-lg"
+                          >
+                            {REACTIONS.map((r) => (
+                              <button
+                                key={r.type}
+                                type="button"
+                                title={r.label}
+                                aria-label={r.label}
+                                onClick={() => {
+                                  setOpenTrayFor(null);
+                                  void handleReact(post.id, r.type);
+                                }}
+                                className="flex h-8 w-8 items-center justify-center rounded-full text-lg transition-transform hover:scale-125 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                {r.emoji}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="inline-flex items-center">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs gap-1.5"
+                            onClick={() => {
+                              const isTouch = window.matchMedia('(hover: none)').matches;
+                              if (isTouch) {
+                                setOpenTrayFor((prev) => (prev === post.id ? null : post.id));
+                              } else {
+                                void handleReact(post.id, 'like');
+                              }
+                            }}
+                          >
+                            <span aria-hidden="true">👍</span>
+                            <span>Like</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="More emoji reactions"
+                            className="h-8 px-1.5 text-xs text-muted-foreground"
+                            onClick={() => setOpenTrayFor((prev) => (prev === post.id ? null : post.id))}
+                          >
+                            ▾
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* Prominent 1-click Helpful button */}
+                      <Button
+                        type="button"
+                        variant={(post.reactionCounts?.helpful ?? 0) > 0 ? 'secondary' : 'ghost'}
+                        size="sm"
+                        className={`h-8 px-2.5 text-xs gap-1.5 ${
+                          (post.reactionCounts?.helpful ?? 0) > 0
+                            ? 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                            : ''
+                        }`}
+                        onClick={() => void handleReact(post.id, 'helpful')}
+                      >
+                        <span aria-hidden="true">🌟</span>
+                        <span>Helpful</span>
+                        {(post.reactionCounts?.helpful ?? 0) > 0 && (
+                          <span className="font-semibold">{post.reactionCounts?.helpful}</span>
+                        )}
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {(post.authorId === profile?.uid || role === 'super_admin') && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 text-xs text-muted-foreground"
+                          onClick={() => setReactionsModalPostId(post.id)}
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          Who reacted
                         </Button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {(post.authorId === profile?.uid || role === 'super_admin') && (
+                      )}
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-8 text-xs text-muted-foreground"
-                        onClick={() => setReactionsModalPostId(post.id)}
+                        className="h-8 text-xs"
+                        onClick={() => setOpenCommentsFor((prev) => (prev === post.id ? null : post.id))}
                       >
-                        <Users className="h-3.5 w-3.5" />
-                        Who reacted
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        Comments ({post.commentCount ?? 0})
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setOpenCommentsFor((prev) => (prev === post.id ? null : post.id))}
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Comments ({post.commentCount ?? 0})
-                    </Button>
+                    </div>
                   </div>
                 </div>
 
