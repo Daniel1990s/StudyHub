@@ -18,7 +18,7 @@ interface AuthContextValue {
   accountStatus: AccountStatus | null;
   emailVerified: boolean;
   loading: boolean;
-  refreshAuth: () => Promise<void>;
+  refreshAuth: () => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -90,11 +90,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadClaims]);
 
-  const refreshAuth = useCallback(async () => {
-    if (!firebaseUser) return;
+  const refreshAuth = useCallback(async (): Promise<boolean> => {
+    if (!firebaseUser) return false;
     await firebaseUser.reload();
     await loadClaims(firebaseUser, true);
-    setFirebaseUser(auth?.currentUser ?? firebaseUser);
+    const updated = auth?.currentUser ?? firebaseUser;
+    setFirebaseUser(updated);
+    return Boolean(updated.emailVerified);
   }, [firebaseUser, loadClaims]);
 
   const logout = useCallback(async () => {

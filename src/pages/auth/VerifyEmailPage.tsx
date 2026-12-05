@@ -6,7 +6,7 @@ import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/app/providers/AuthProvider';
-import { resendVerification, syncEmailVerifiedFlag } from '@/services/authService';
+import { resendVerification } from '@/services/authService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function VerifyEmailPage() {
@@ -32,9 +32,8 @@ export function VerifyEmailPage() {
     if (!firebaseUser) return;
     setChecking(true);
     try {
-      await refreshAuth();
-      if (firebaseUser.emailVerified) {
-        await syncEmailVerifiedFlag(firebaseUser);
+      const verified = await refreshAuth();
+      if (verified) {
         toast.success('Email verified!');
         navigate('/pending-approval');
       } else {
