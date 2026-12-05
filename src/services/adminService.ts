@@ -48,6 +48,10 @@ export async function callRevokeProjectLeader(uid: string) {
   return callApi('/api/auth-admin', { action: 'revokeProjectLeader', uid });
 }
 
+export async function callUpdateUsername(uid: string, username: string) {
+  return callApi<{ username: string }>('/api/auth-admin', { action: 'updateUsername', uid, username });
+}
+
 export async function callCreateSchool(data: {
   name: string;
   slug: string;

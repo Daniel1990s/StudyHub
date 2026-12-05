@@ -37,6 +37,7 @@ import {
   callSuspendUser,
   callUpdatePlatformSettings,
   callUpdateSchool,
+  callUpdateUsername,
   fetchAdminUsers,
   fetchAllSchools,
   fetchAuditLogs,
@@ -385,17 +386,38 @@ export function SuperAdminDashboardPage() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold">{u.fullName}</span>
+                          {u.username && <span className="text-xs text-muted-foreground">@{u.username}</span>}
                           <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
                           <Badge variant={u.accountStatus === 'approved' ? 'success' : 'warning'}>
                             {u.accountStatus}
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {u.email} · {u.schoolName || u.schoolId}
+                          {u.email} · {u.schoolName || u.schoolId || 'Platform'}
                         </p>
                       </div>
-                      {u.role !== 'super_admin' && (
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const next = window.prompt(
+                              `Enter new username for ${u.fullName} (lowercase letters, numbers, ., _, -):`,
+                              u.username || ''
+                            );
+                            if (!next || !next.trim()) return;
+                            void callUpdateUsername(u.uid, next.trim().toLowerCase())
+                              .then((res) => {
+                                toast.success(`Username updated to @${res.username}.`);
+                                invalidateAll();
+                              })
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                          }}
+                        >
+                          Edit Username
+                        </Button>
+                        {u.role !== 'super_admin' && (
+                          <>
                           {u.role === 'student' && (
                             <Button
                               size="sm"
@@ -473,8 +495,9 @@ export function SuperAdminDashboardPage() {
                               Suspend
                             </Button>
                           )}
-                        </div>
-                      )}
+                          </>
+                        )}
+                      </div>
                     </CardContent>
                   </Card>
                 ))}

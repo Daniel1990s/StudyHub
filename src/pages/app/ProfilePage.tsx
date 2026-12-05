@@ -17,6 +17,7 @@ import { ROLE_LABELS } from '@/constants/roles';
 export function ProfilePage() {
   const { profile, role } = useAuth();
   const [fullName, setFullName] = useState(profile?.fullName ?? '');
+  const [username, setUsername] = useState(profile?.username ?? '');
   const [grade, setGrade] = useState(profile?.grade ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [location, setLocation] = useState(profile?.location ?? '');
@@ -27,6 +28,7 @@ export function ProfilePage() {
   useEffect(() => {
     if (!profile) return;
     setFullName(profile.fullName ?? '');
+    setUsername(profile.username ?? '');
     setGrade(profile.grade ?? '');
     setBio(profile.bio ?? '');
     setLocation(profile.location ?? '');
@@ -41,10 +43,16 @@ export function ProfilePage() {
       toast.error('Full name cannot be empty.');
       return;
     }
+    const cleanUsername = username.trim().toLowerCase();
+    if (cleanUsername && !/^[a-z0-9._-]{2,40}$/.test(cleanUsername)) {
+      toast.error('Username must be 2–40 characters (lowercase letters, numbers, ., _, -).');
+      return;
+    }
     setSaving(true);
     try {
       await updateMyProfile(profile.uid, {
         fullName: fullName.trim(),
+        ...(cleanUsername ? { username: cleanUsername } : {}),
         grade: grade.trim(),
         bio: bio.trim(),
         location: location.trim(),
@@ -90,10 +98,19 @@ export function ProfilePage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSave} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="pName">Full name</Label>
                   <Input id="pName" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pUsername">Username</Label>
+                  <Input
+                    id="pUsername"
+                    placeholder="jordan.taylor"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="pGrade">Grade / Level</Label>

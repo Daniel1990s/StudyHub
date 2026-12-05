@@ -63,6 +63,7 @@ async function main() {
         uid: targetUid,
         email: userRecord.email ?? '',
         fullName: userRecord.displayName || 'Super Admin',
+        username: 'superadmin',
         role: 'super_admin',
         accountStatus: 'approved',
         emailVerified: userRecord.emailVerified,

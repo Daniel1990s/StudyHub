@@ -29,6 +29,17 @@ const assignSchoolAdminSchema = z.object({
   revoke: z.boolean().optional(),
 });
 
+const updateUsernameSchema = z.object({
+  uid: z.string().min(1),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2, 'Username must be at least 2 characters.')
+    .max(40, 'Username must be 40 characters or less.')
+    .regex(/^[a-z0-9._-]+$/, 'Username may only contain lowercase letters, numbers, dots, underscores, and hyphens.'),
+});
+
 async function syncClaimsAndUser(uid: string, role: UserRole, accountStatus: string, schoolId?: string) {
   const { auth, db } = getAdminServices();
   await auth.setCustomUserClaims(uid, {
@@ -199,6 +210,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         schoolId: target.schoolId,
       });
       return res.json({ role: nextRole });
+    }
+
+    if (action === 'updateUsername') {
+      const caller = await requireSuperAdmin(req);
+      const { uid, username } = updateUsernameSchema.parse(payload);
+
+      const userRef = db.collection('users').doc(uid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) throw new ApiError(404, 'User not found.');
+
+      const existing = await db.collection('users').where('username', '==', username).limit(1).get();
+      if (!existing.empty && existing.docs[0].id !== uid) {
+        throw new ApiError(409, 'That username is already taken.');
+      }
+
+      await userRef.update({
+        username,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'UPDATE_USERNAME',
+        targetType: 'user',
+        targetId: uid,
+        scope: 'global',
+        metadata: { username },
+      });
+
+      return res.json({ username });
     }
 
     throw new ApiError(400, 'Unknown action.');
