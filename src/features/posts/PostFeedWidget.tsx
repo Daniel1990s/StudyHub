@@ -31,6 +31,7 @@ import {
   fetchPostReactions,
   fetchPostsFeed,
   submitReport,
+  toggleCommentReaction,
   toggleReaction,
 } from '@/services/communityService';
 import { formatRelativeTime } from '@/lib/utils/dates';
@@ -570,17 +571,44 @@ function PostReactionsDialog({ postId, onClose }: { postId: string | null; onClo
 }
 
 function PostCommentsSection({ postId }: { postId: string }) {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [text, setText] = useState('');
-  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<{ id: string; authorName: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [openCommentTrayFor, setOpenCommentTrayFor] = useState<string | null>(null);
+  const commentTrayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openCommentTray = (commentId: string) => {
+    if (commentTrayTimer.current) {
+      clearTimeout(commentTrayTimer.current);
+      commentTrayTimer.current = null;
+    }
+    setOpenCommentTrayFor(commentId);
+  };
+
+  const scheduleCloseCommentTray = (commentId: string) => {
+    if (commentTrayTimer.current) clearTimeout(commentTrayTimer.current);
+    commentTrayTimer.current = setTimeout(() => {
+      setOpenCommentTrayFor((prev) => (prev === commentId ? null : prev));
+    }, 750);
+  };
 
   const commentsQuery = useQuery({
     queryKey: ['comments', postId],
-    queryFn: () => fetchComments(postId, 30),
+    queryFn: () => fetchComments(postId, 50),
   });
+
+  const handleCommentReact = async (commentId: string, type: ReactionType) => {
+    if (!profile) return;
+    try {
+      await toggleCommentReaction(postId, commentId, profile, type);
+      void qc.invalidateQueries({ queryKey: ['comments', postId] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -591,10 +619,10 @@ function PostCommentsSection({ postId }: { postId: string }) {
         postId,
         author: profile,
         content: text.trim(),
-        parentCommentId: replyTo,
+        parentCommentId: replyTarget?.id ?? null,
       });
       setText('');
-      setReplyTo(null);
+      setReplyTarget(null);
       setShowEmojiPicker(false);
       void qc.invalidateQueries({ queryKey: ['comments', postId] });
     } catch (err) {
@@ -604,38 +632,170 @@ function PostCommentsSection({ postId }: { postId: string }) {
     }
   };
 
+  const allComments = commentsQuery.data ?? [];
+  const topLevelComments = allComments.filter((c) => !c.parentCommentId);
+  const repliesByParent = new Map<string, typeof allComments>();
+  for (const c of allComments) {
+    if (c.parentCommentId) {
+      const list = repliesByParent.get(c.parentCommentId) ?? [];
+      list.push(c);
+      repliesByParent.set(c.parentCommentId, list);
+    }
+  }
+
+  const renderCommentCard = (c: (typeof allComments)[number], isReply = false) => {
+    const activeReactions = REACTIONS.filter((r) => (c.reactionCounts?.[r.type] ?? 0) > 0);
+    const totalReactions = activeReactions.reduce((sum, r) => sum + (c.reactionCounts?.[r.type] ?? 0), 0);
+
+    return (
+      <div
+        key={c.id}
+        className={`rounded-lg bg-card p-2.5 text-sm border border-border ${isReply ? 'ml-6 border-l-2 border-l-primary/40' : ''}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-xs">{c.authorName || 'Student'}</span>
+            {(c.reactionCounts?.helpful ?? 0) > 0 && (
+              <Badge variant="success" className="text-[10px] px-1.5 py-0">
+                🌟 Helpful ({c.reactionCounts?.helpful})
+              </Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <span>{formatRelativeTime(c.createdAt)}</span>
+            <button
+              type="button"
+              className="hover:text-primary font-medium"
+              onClick={() =>
+                setReplyTarget({
+                  id: isReply && c.parentCommentId ? c.parentCommentId : c.id,
+                  authorName: c.authorName || 'Student',
+                })
+              }
+            >
+              Reply
+            </button>
+            {(c.authorId === profile?.uid || role === 'super_admin') && (
+              <button
+                type="button"
+                className="text-destructive hover:underline"
+                onClick={() =>
+                  void deleteComment(postId, c.id).then(() => qc.invalidateQueries({ queryKey: ['comments', postId] }))
+                }
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed whitespace-pre-wrap">{c.content}</p>
+
+        {/* Comment Reaction Bar */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <div
+              className="relative"
+              onMouseEnter={() => openCommentTray(c.id)}
+              onMouseLeave={() => scheduleCloseCommentTray(c.id)}
+            >
+              {openCommentTrayFor === c.id && (
+                <div
+                  role="toolbar"
+                  aria-label="Choose a comment reaction"
+                  className="absolute bottom-full left-0 z-20 mb-1 flex items-center gap-0.5 rounded-full border border-border bg-card px-1.5 py-1 shadow-lg"
+                >
+                  {REACTIONS.map((r) => (
+                    <button
+                      key={r.type}
+                      type="button"
+                      title={r.label}
+                      aria-label={r.label}
+                      onClick={() => {
+                        setOpenCommentTrayFor(null);
+                        void handleCommentReact(c.id, r.type);
+                      }}
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-base transition-transform hover:scale-125 hover:bg-secondary"
+                    >
+                      {r.emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isTouch = window.matchMedia('(hover: none)').matches;
+                    if (isTouch) {
+                      setOpenCommentTrayFor((prev) => (prev === c.id ? null : c.id));
+                    } else {
+                      void handleCommentReact(c.id, 'like');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  <span>👍</span>
+                  <span>Like</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="More comment reactions"
+                  onClick={() => setOpenCommentTrayFor((prev) => (prev === c.id ? null : c.id))}
+                  className="rounded px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  ▾
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCommentReact(c.id, 'helpful')}
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${
+                (c.reactionCounts?.helpful ?? 0) > 0
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+              }`}
+            >
+              <span>🌟</span>
+              <span>Helpful</span>
+            </button>
+          </div>
+
+          {totalReactions > 0 && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+              {activeReactions.slice(0, 4).map((r) => (
+                <span key={r.type} title={`${r.label}: ${c.reactionCounts?.[r.type] ?? 0}`}>
+                  {r.emoji}
+                </span>
+              ))}
+              <span>{totalReactions}</span>
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="mt-3 space-y-3 rounded-lg bg-secondary/40 p-3">
       <div className="space-y-2">
-        {(commentsQuery.data ?? []).map((c) => (
-          <div
-            key={c.id}
-            className={`rounded-lg bg-card p-2.5 text-sm border border-border ${c.parentCommentId ? 'ml-6' : ''}`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-xs">{c.authorName || 'Student'}</span>
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span>{formatRelativeTime(c.createdAt)}</span>
-                <button type="button" className="hover:text-primary" onClick={() => setReplyTo(c.id)}>
-                  Reply
-                </button>
-                {c.authorId === profile?.uid && (
-                  <button
-                    type="button"
-                    className="text-destructive hover:underline"
-                    onClick={() =>
-                      void deleteComment(postId, c.id).then(() => qc.invalidateQueries({ queryKey: ['comments', postId] }))
-                    }
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed">{c.content}</p>
+        {topLevelComments.map((c) => (
+          <div key={c.id} className="space-y-1.5">
+            {renderCommentCard(c, false)}
+            {(repliesByParent.get(c.id) ?? []).map((reply) => renderCommentCard(reply, true))}
           </div>
         ))}
       </div>
+
+      {replyTarget && (
+        <div className="flex items-center justify-between rounded-md bg-primary/10 px-2.5 py-1 text-xs text-primary">
+          <span>Replying to {replyTarget.authorName}</span>
+          <button type="button" className="font-medium hover:underline" onClick={() => setReplyTarget(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
 
       <div className="relative">
         {showEmojiPicker && (
@@ -674,7 +834,7 @@ function PostCommentsSection({ postId }: { postId: string }) {
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={replyTo ? 'Write a reply...' : 'Write a comment...'}
+            placeholder={replyTarget ? `Reply to ${replyTarget.authorName}...` : 'Write a comment...'}
             className="h-9 text-xs"
           />
           <Button type="submit" size="sm" disabled={sending || !text.trim()}>

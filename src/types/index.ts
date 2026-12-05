@@ -150,6 +150,7 @@ export interface Comment {
   authorPhotoURL?: string;
   content: string;
   parentCommentId?: string | null;
+  reactionCounts?: Partial<Record<ReactionType, number>>;
   createdAt: unknown;
   updatedAt: unknown;
 }

@@ -217,6 +217,35 @@ export async function deleteComment(postId: string, commentId: string) {
   });
 }
 
+export async function toggleCommentReaction(
+  postId: string,
+  commentId: string,
+  user: Pick<UserProfile, 'uid' | 'fullName' | 'photoURL'>,
+  reactionType: ReactionType
+) {
+  const db = requireDb();
+  const reactionId = `${user.uid}_${reactionType}`;
+  const reactionRef = doc(db, 'posts', postId, 'comments', commentId, 'reactions', reactionId);
+  const commentRef = doc(db, 'posts', postId, 'comments', commentId);
+
+  const existing = await getDoc(reactionRef);
+  if (existing.exists()) {
+    await deleteDoc(reactionRef);
+    await updateDoc(commentRef, { [`reactionCounts.${reactionType}`]: increment(-1) });
+    return false;
+  } else {
+    await setDoc(reactionRef, {
+      userId: user.uid,
+      userName: user.fullName,
+      userPhotoURL: user.photoURL ?? '',
+      reactionType,
+      createdAt: serverTimestamp(),
+    });
+    await updateDoc(commentRef, { [`reactionCounts.${reactionType}`]: increment(1) });
+    return true;
+  }
+}
+
 export async function submitReport(params: {
   reporterId: string;
   targetType: 'post' | 'comment' | 'resource' | 'user';

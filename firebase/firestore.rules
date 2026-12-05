@@ -444,7 +444,7 @@ service cloud.firestore {
     }
 
     function isValidComment() {
-      return hasOnlyAllowedFields(['postId', 'authorId', 'authorName', 'authorPhotoURL', 'content', 'parentCommentId', 'createdAt', 'updatedAt']) &&
+      return hasOnlyAllowedFields(['postId', 'authorId', 'authorName', 'authorPhotoURL', 'content', 'parentCommentId', 'reactionCounts', 'createdAt', 'updatedAt']) &&
         hasRequiredFields(['authorId', 'content', 'createdAt', 'updatedAt']) &&
         validStringLength('authorId', 1, 128) &&
         isValidOptionalString('postId', 0, 64) &&
@@ -452,6 +452,7 @@ service cloud.firestore {
         isValidOptionalString('authorPhotoURL', 0, 500) &&
         validStringLength('content', 1, 2000) &&
         isValidOptionalString('parentCommentId', 0, 64) &&
+        (!('reactionCounts' in request.resource.data) || request.resource.data.reactionCounts is map) &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp;
     }
@@ -779,15 +780,33 @@ service cloud.firestore {
           request.resource.data.authorId == request.auth.uid &&
           isValidComment();
 
-        allow update: if isApprovedAndVerified() &&
-          resource.data.authorId == request.auth.uid &&
-          areImmutableFieldsUnchanged(['authorId', 'postId', 'createdAt']) &&
-          isValidComment();
+        allow update: if isApprovedAndVerified() && (
+          (resource.data.authorId == request.auth.uid &&
+           areImmutableFieldsUnchanged(['authorId', 'postId', 'createdAt']) &&
+           isValidComment()) ||
+          isValidPostCounterUpdate()
+        );
 
         allow delete: if isApprovedAndVerified() && (
           resource.data.authorId == request.auth.uid ||
           isSuperAdmin()
         );
+
+        match /reactions/{reactionId} {
+          allow read: if isApprovedAndVerified() &&
+            exists(/databases/$(database)/documents/posts/$(postId)) &&
+            canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data);
+
+          allow create: if isApprovedAndVerified() &&
+            exists(/databases/$(database)/documents/posts/$(postId)) &&
+            canReadPost(get(/databases/$(database)/documents/posts/$(postId)).data) &&
+            isValidReaction(reactionId);
+
+          allow update: if false;
+
+          allow delete: if isApprovedAndVerified() &&
+            resource.data.userId == request.auth.uid;
+        }
       }
 
       match /reactions/{reactionId} {
