@@ -60,6 +60,7 @@ export function SuperAdminDashboardPage() {
   const activeTab = searchParams.get('tab') || 'overview';
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [approvalFilter, setApprovalFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [schoolName, setSchoolName] = useState('');
   const [schoolSlug, setSchoolSlug] = useState('');
   const [schoolLocation, setSchoolLocation] = useState('');
@@ -189,7 +190,7 @@ export function SuperAdminDashboardPage() {
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="approvals">
-              Registrations
+              Approval
               {pendingRequests.length > 0 && (
                 <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
                   {pendingRequests.length}
@@ -285,15 +286,30 @@ export function SuperAdminDashboardPage() {
           </TabsContent>
 
           <TabsContent value="approvals" className="space-y-4">
-            {(requestsQuery.data ?? []).length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((statusKey) => (
+                <Button
+                  key={statusKey}
+                  size="sm"
+                  variant={approvalFilter === statusKey ? 'default' : 'outline'}
+                  onClick={() => setApprovalFilter(statusKey)}
+                  className="capitalize"
+                >
+                  {statusKey}
+                </Button>
+              ))}
+            </div>
+            {(requestsQuery.data ?? []).filter((r) => approvalFilter === 'all' || r.status === approvalFilter).length === 0 ? (
               <EmptyState
                 icon={UserCheck}
                 title="No registration requests"
-                description="Pending and reviewed student applications will appear here."
+                description="Pending, approved, and rejected student applications will appear here."
               />
             ) : (
               <div className="grid gap-3">
-                {(requestsQuery.data ?? []).map((req) => (
+                {(requestsQuery.data ?? [])
+                  .filter((r) => approvalFilter === 'all' || r.status === approvalFilter)
+                  .map((req) => (
                   <Card key={req.id}>
                     <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div>
@@ -327,6 +343,12 @@ export function SuperAdminDashboardPage() {
                             Reject
                           </Button>
                         </div>
+                      )}
+                      {req.status === 'rejected' && (
+                        <Button size="sm" variant="outline" onClick={() => void handleApprove(req.uid)}>
+                          <Check className="h-4 w-4" />
+                          Re-approve
+                        </Button>
                       )}
                     </CardContent>
                   </Card>

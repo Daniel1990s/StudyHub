@@ -203,9 +203,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (action === 'approveRegistration') {
         if (reqData.status === 'approved') return res.json({ status: 'already_approved' });
+        await auth.updateUser(uid, { disabled: false }).catch(() => null);
         const userSnap = await db.collection('users').doc(uid).get();
         const currentRole = (userSnap.data()?.role as UserRole | undefined) ?? 'student';
         const safeRole: UserRole = currentRole === 'super_admin' ? 'super_admin' : currentRole;
+
+        if (!userSnap.exists) {
+          const usernameBase = String(reqData.fullName ?? 'student')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '')
+            .slice(0, 16);
+          await db.collection('users').doc(uid).set({
+            uid,
+            fullName: reqData.fullName ?? 'Student',
+            username: `${usernameBase || 'student'}_${uid.slice(0, 5)}`,
+            email: reqData.email ?? '',
+            photoURL: '',
+            schoolId: reqData.schoolId ?? '',
+            schoolName: reqData.schoolName ?? '',
+            grade: reqData.grade ?? '',
+            department: reqData.department ?? '',
+            section: reqData.section ?? '',
+            bio: reqData.bio ?? '',
+            interests: Array.isArray(reqData.interests) ? reqData.interests : [],
+            skills: [],
+            role: safeRole,
+            accountStatus: 'approved',
+            emailVerified: true,
+            messagingPrivacy: 'school',
+            profileVisibility: 'school',
+            showSchool: true,
+            onlineStatusPreference: true,
+            showActivity: true,
+            allowDiscovery: true,
+            blockedUserIds: [],
+            connectionIds: [],
+            badges: [],
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
 
         await syncClaimsAndUser(uid, safeRole, 'approved', reqData.schoolId);
         await reqRef.update({
@@ -233,10 +270,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         return res.json({ status: 'approved' });
       } else {
-        // Erase rejected user from users & registrationRequests and disable Auth account
+        // Disable Auth & erase from users, while keeping rejected request in Approval tab so it can be re-approved
         await auth.updateUser(uid, { disabled: true }).catch(() => null);
         await db.collection('users').doc(uid).delete();
-        await reqRef.delete();
+        await reqRef.update({
+          status: 'rejected',
+          reviewedBy: caller.uid,
+          reviewedAt: FieldValue.serverTimestamp(),
+          reviewNote: note ?? '',
+        });
         await writeAuditLog({
           actorId: caller.uid,
           action: 'REJECT_REGISTRATION',
@@ -244,9 +286,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           targetId: uid,
           scope: caller.role === 'super_admin' ? 'global' : 'school',
           schoolId: reqData.schoolId,
-          metadata: { note: note ?? '', erased: true },
+          metadata: { note: note ?? '', erasedFromUsers: true },
         });
-        return res.json({ status: 'rejected', erased: true });
+        return res.json({ status: 'rejected' });
       }
     }
 

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Check, Flag, UserCheck, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -27,6 +28,7 @@ export function SchoolAdminDashboardPage() {
   const { profile } = useAuth();
   const schoolId = profile?.schoolId;
   const qc = useQueryClient();
+  const [approvalFilter, setApprovalFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const statsQuery = useQuery({
     queryKey: ['school-admin-stats', schoolId],
@@ -110,26 +112,58 @@ export function SchoolAdminDashboardPage() {
 
         <Tabs defaultValue="approvals">
           <TabsList>
-            <TabsTrigger value="approvals">Registration Approvals</TabsTrigger>
+            <TabsTrigger value="approvals">
+              Approval
+              {(requestsQuery.data ?? []).filter((r) => r.status === 'pending').length > 0 && (
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                  {(requestsQuery.data ?? []).filter((r) => r.status === 'pending').length}
+                </span>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="students">Students & Leaders</TabsTrigger>
             <TabsTrigger value="reports">School Reports</TabsTrigger>
           </TabsList>
 
           <TabsContent value="approvals" className="space-y-3">
-            {(requestsQuery.data ?? []).length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((statusKey) => (
+                <Button
+                  key={statusKey}
+                  size="sm"
+                  variant={approvalFilter === statusKey ? 'default' : 'outline'}
+                  onClick={() => setApprovalFilter(statusKey)}
+                  className="capitalize"
+                >
+                  {statusKey}
+                </Button>
+              ))}
+            </div>
+            {(requestsQuery.data ?? []).filter((r) => approvalFilter === 'all' || r.status === approvalFilter).length === 0 ? (
               <EmptyState
                 icon={UserCheck}
-                title="No school applications"
-                description="Registration requests for your school will appear here."
+                title="No university applications"
+                description="Pending, approved, and rejected requests for your university will appear here."
               />
             ) : (
-              (requestsQuery.data ?? []).map((req) => (
+              (requestsQuery.data ?? [])
+                .filter((r) => approvalFilter === 'all' || r.status === approvalFilter)
+                .map((req) => (
                 <Card key={req.id}>
                   <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{req.fullName}</span>
-                        <Badge variant={req.status === 'approved' ? 'success' : 'warning'}>{req.status}</Badge>
+                        <Badge
+                          variant={
+                            req.status === 'approved'
+                              ? 'success'
+                              : req.status === 'rejected'
+                                ? 'destructive'
+                                : 'warning'
+                          }
+                        >
+                          {req.status}
+                        </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {req.email} · {req.grade} · {formatDateTime(req.submittedAt)}
@@ -167,6 +201,23 @@ export function SchoolAdminDashboardPage() {
                           Reject
                         </Button>
                       </div>
+                    )}
+                    {req.status === 'rejected' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void callApproveRegistration(req.uid)
+                            .then(() => {
+                              toast.success('Student re-approved.');
+                              refresh();
+                            })
+                            .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                        }
+                      >
+                        <Check className="h-4 w-4" />
+                        Re-approve
+                      </Button>
                     )}
                   </CardContent>
                 </Card>
