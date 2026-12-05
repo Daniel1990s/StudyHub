@@ -23,7 +23,24 @@ export type PostType =
   | 'announcement'
   | 'poll';
 
-export type ReactionType = 'like' | 'love' | 'helpful' | 'interesting';
+export type ReactionType =
+  | 'like'
+  | 'love'
+  | 'helpful'
+  | 'interesting'
+  | 'celebrate'
+  | 'clap'
+  | 'fire'
+  | 'curious';
+
+export interface PostReaction {
+  id: string;
+  userId: string;
+  userName?: string;
+  userPhotoURL?: string;
+  reactionType: ReactionType;
+  createdAt: unknown;
+}
 
 export interface UserProfile {
   uid: string;

@@ -17,7 +17,16 @@ import {
 } from 'firebase/firestore';
 import { requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
-import type { Comment, Post, PostAttachment, PostType, ReactionType, UserProfile, VisibilityScope } from '@/types';
+import type {
+  Comment,
+  Post,
+  PostAttachment,
+  PostReaction,
+  PostType,
+  ReactionType,
+  UserProfile,
+  VisibilityScope,
+} from '@/types';
 
 export async function fetchPostsFeed(params: {
   visibility: VisibilityScope;
@@ -129,9 +138,13 @@ export async function deletePost(postId: string) {
   await deleteDoc(doc(db, 'posts', postId));
 }
 
-export async function toggleReaction(postId: string, userId: string, reactionType: ReactionType) {
+export async function toggleReaction(
+  postId: string,
+  user: Pick<UserProfile, 'uid' | 'fullName' | 'photoURL'>,
+  reactionType: ReactionType
+) {
   const db = requireDb();
-  const reactionId = `${userId}_${reactionType}`;
+  const reactionId = `${user.uid}_${reactionType}`;
   const reactionRef = doc(db, 'posts', postId, 'reactions', reactionId);
   const postRef = doc(db, 'posts', postId);
 
@@ -142,13 +155,26 @@ export async function toggleReaction(postId: string, userId: string, reactionTyp
     return false;
   } else {
     await setDoc(reactionRef, {
-      userId,
+      userId: user.uid,
+      userName: user.fullName,
+      userPhotoURL: user.photoURL ?? '',
       reactionType,
       createdAt: serverTimestamp(),
     });
     await updateDoc(postRef, { [`reactionCounts.${reactionType}`]: increment(1) });
     return true;
   }
+}
+
+export async function fetchPostReactions(postId: string): Promise<PostReaction[]> {
+  const db = requireDb();
+  const q = query(
+    collection(db, 'posts', postId, 'reactions'),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as PostReaction);
 }
 
 export async function fetchComments(postId: string, maxCount = 20): Promise<Comment[]> {

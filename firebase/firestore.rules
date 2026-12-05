@@ -415,6 +415,12 @@ service cloud.firestore {
       );
     }
 
+    function isValidReactionKey(key) {
+      return request.resource.data.reactionCounts.get(key, 0) is int &&
+        request.resource.data.reactionCounts.get(key, 0) >= 0 &&
+        math.abs(request.resource.data.reactionCounts.get(key, 0) - resource.data.get('reactionCounts', {}).get(key, 0)) <= 1;
+    }
+
     function isValidPostCounterUpdate() {
       return (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount']) &&
@@ -425,19 +431,15 @@ service cloud.firestore {
       ) || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactionCounts']) &&
         request.resource.data.reactionCounts is map &&
-        request.resource.data.reactionCounts.keys().hasOnly(['like', 'love', 'helpful', 'interesting']) &&
-        request.resource.data.reactionCounts.get('like', 0) is int &&
-        request.resource.data.reactionCounts.get('like', 0) >= 0 &&
-        math.abs(request.resource.data.reactionCounts.get('like', 0) - resource.data.get('reactionCounts', {}).get('like', 0)) <= 1 &&
-        request.resource.data.reactionCounts.get('love', 0) is int &&
-        request.resource.data.reactionCounts.get('love', 0) >= 0 &&
-        math.abs(request.resource.data.reactionCounts.get('love', 0) - resource.data.get('reactionCounts', {}).get('love', 0)) <= 1 &&
-        request.resource.data.reactionCounts.get('helpful', 0) is int &&
-        request.resource.data.reactionCounts.get('helpful', 0) >= 0 &&
-        math.abs(request.resource.data.reactionCounts.get('helpful', 0) - resource.data.get('reactionCounts', {}).get('helpful', 0)) <= 1 &&
-        request.resource.data.reactionCounts.get('interesting', 0) is int &&
-        request.resource.data.reactionCounts.get('interesting', 0) >= 0 &&
-        math.abs(request.resource.data.reactionCounts.get('interesting', 0) - resource.data.get('reactionCounts', {}).get('interesting', 0)) <= 1
+        request.resource.data.reactionCounts.keys().hasOnly(['like', 'love', 'helpful', 'interesting', 'celebrate', 'clap', 'fire', 'curious']) &&
+        isValidReactionKey('like') &&
+        isValidReactionKey('love') &&
+        isValidReactionKey('helpful') &&
+        isValidReactionKey('interesting') &&
+        isValidReactionKey('celebrate') &&
+        isValidReactionKey('clap') &&
+        isValidReactionKey('fire') &&
+        isValidReactionKey('curious')
       );
     }
 
@@ -455,10 +457,12 @@ service cloud.firestore {
     }
 
     function isValidReaction(reactionId) {
-      return hasOnlyAllowedFields(['userId', 'reactionType', 'createdAt']) &&
+      return hasOnlyAllowedFields(['userId', 'userName', 'userPhotoURL', 'reactionType', 'createdAt']) &&
         hasRequiredFields(['userId', 'reactionType', 'createdAt']) &&
         request.resource.data.userId == request.auth.uid &&
-        request.resource.data.reactionType in ['like', 'love', 'helpful', 'interesting'] &&
+        isValidOptionalString('userName', 0, 100) &&
+        isValidOptionalString('userPhotoURL', 0, 500) &&
+        request.resource.data.reactionType in ['like', 'love', 'helpful', 'interesting', 'celebrate', 'clap', 'fire', 'curious'] &&
         reactionId == request.auth.uid + '_' + request.resource.data.reactionType &&
         request.resource.data.createdAt is timestamp;
     }

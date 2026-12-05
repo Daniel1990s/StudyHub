@@ -3,15 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
   Flag,
-  Heart,
-  HelpCircle,
-  Lightbulb,
   Loader2,
   MessageCircle,
   Paperclip,
   Send,
-  ThumbsUp,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -22,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
   addComment,
@@ -29,6 +27,7 @@ import {
   deleteComment,
   deletePost,
   fetchComments,
+  fetchPostReactions,
   fetchPostsFeed,
   submitReport,
   toggleReaction,
@@ -37,12 +36,20 @@ import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { Post, PostType, ReactionType, VisibilityScope } from '@/types';
 
-const REACTIONS: { type: ReactionType; label: string; icon: typeof ThumbsUp }[] = [
-  { type: 'like', label: 'Like', icon: ThumbsUp },
-  { type: 'love', label: 'Love', icon: Heart },
-  { type: 'helpful', label: 'Helpful', icon: HelpCircle },
-  { type: 'interesting', label: 'Interesting', icon: Lightbulb },
+const REACTIONS: { type: ReactionType; emoji: string; label: string; highlight?: boolean }[] = [
+  { type: 'like', emoji: '👍', label: 'Like' },
+  { type: 'love', emoji: '❤️', label: 'Love' },
+  { type: 'helpful', emoji: '🌟', label: 'Helpful', highlight: true },
+  { type: 'interesting', emoji: '💡', label: 'Insightful' },
+  { type: 'celebrate', emoji: '🎉', label: 'Celebrate' },
+  { type: 'clap', emoji: '👏', label: 'Bravo' },
+  { type: 'fire', emoji: '🔥', label: 'Fire' },
+  { type: 'curious', emoji: '🤔', label: 'Curious' },
 ];
+
+const REACTION_EMOJI_MAP: Record<ReactionType, string> = Object.fromEntries(
+  REACTIONS.map((r) => [r.type, r.emoji])
+) as Record<ReactionType, string>;
 
 export function PostFeedWidget({
   visibility,
@@ -57,7 +64,7 @@ export function PostFeedWidget({
   groupId?: string;
   title?: string;
 }) {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
   const [postType, setPostType] = useState<PostType>('general');
@@ -66,6 +73,7 @@ export function PostFeedWidget({
   const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [openCommentsFor, setOpenCommentsFor] = useState<string | null>(null);
+  const [reactionsModalPostId, setReactionsModalPostId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
 
   const queryKey = ['posts', visibility, schoolId, projectId, groupId, sortBy];
@@ -111,8 +119,11 @@ export function PostFeedWidget({
   const handleReact = async (postId: string, type: ReactionType) => {
     if (!profile) return;
     try {
-      await toggleReaction(postId, profile.uid, type);
+      await toggleReaction(postId, profile, type);
       void qc.invalidateQueries({ queryKey });
+      if (reactionsModalPostId === postId) {
+        void qc.invalidateQueries({ queryKey: ['post-reactions', postId] });
+      }
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
@@ -242,6 +253,11 @@ export function PostFeedWidget({
                         <Badge variant="secondary" className="text-[11px] capitalize">
                           {post.type.replace('_', ' ')}
                         </Badge>
+                        {(post.reactionCounts?.helpful ?? 0) > 0 && (
+                          <Badge variant="success" className="text-[11px]">
+                            🌟 Helpful ({post.reactionCounts?.helpful})
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {post.authorSchoolName ? `${post.authorSchoolName} · ` : ''}
@@ -330,34 +346,53 @@ export function PostFeedWidget({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
                   <div className="flex flex-wrap items-center gap-1">
                     {REACTIONS.map((r) => {
-                      const Icon = r.icon;
                       const count = post.reactionCounts?.[r.type] ?? 0;
+                      const isHelpfulHighlight = r.highlight && count > 0;
                       return (
                         <Button
                           key={r.type}
                           type="button"
-                          variant="ghost"
+                          variant={isHelpfulHighlight ? 'secondary' : 'ghost'}
                           size="sm"
-                          className="h-8 px-2 text-xs"
+                          title={r.label}
+                          className={`h-8 px-2 text-xs gap-1 ${
+                            isHelpfulHighlight
+                              ? 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : ''
+                          }`}
                           onClick={() => void handleReact(post.id, r.type)}
                         >
-                          <Icon className="h-3.5 w-3.5" />
-                          <span>{r.label}</span>
-                          {count > 0 && <span className="text-muted-foreground">({count})</span>}
+                          <span aria-hidden="true">{r.emoji}</span>
+                          {r.highlight && <span className="font-medium">{r.label}</span>}
+                          {count > 0 && <span className="text-muted-foreground">{count}</span>}
                         </Button>
                       );
                     })}
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => setOpenCommentsFor((prev) => (prev === post.id ? null : post.id))}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Comments ({post.commentCount ?? 0})
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    {(post.authorId === profile?.uid || role === 'super_admin') && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 text-xs text-muted-foreground"
+                        onClick={() => setReactionsModalPostId(post.id)}
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        Who reacted
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => setOpenCommentsFor((prev) => (prev === post.id ? null : post.id))}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Comments ({post.commentCount ?? 0})
+                    </Button>
+                  </div>
                 </div>
 
                 {openCommentsFor === post.id && <PostCommentsSection postId={post.id} />}
@@ -366,7 +401,52 @@ export function PostFeedWidget({
           ))}
         </div>
       )}
+
+      <PostReactionsDialog
+        postId={reactionsModalPostId}
+        onClose={() => setReactionsModalPostId(null)}
+      />
     </div>
+  );
+}
+
+function PostReactionsDialog({ postId, onClose }: { postId: string | null; onClose: () => void }) {
+  const reactionsQuery = useQuery({
+    queryKey: ['post-reactions', postId],
+    queryFn: () => fetchPostReactions(postId!),
+    enabled: Boolean(postId),
+  });
+
+  return (
+    <Dialog open={Boolean(postId)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>People who reacted</DialogTitle>
+        </DialogHeader>
+        {reactionsQuery.isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading reactions...</p>
+        ) : (reactionsQuery.data ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No reactions yet.</p>
+        ) : (
+          <div className="space-y-2.5 max-h-80 overflow-y-auto">
+            {(reactionsQuery.data ?? []).map((r) => (
+              <div key={r.id} className="flex items-center justify-between rounded-lg border border-border p-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Avatar src={r.userPhotoURL} name={r.userName || r.userId} size="sm" />
+                  <div>
+                    <p className="text-sm font-medium">{r.userName || r.userId}</p>
+                    <p className="text-[11px] text-muted-foreground">{formatRelativeTime(r.createdAt)}</p>
+                  </div>
+                </div>
+                <span className="text-lg" title={r.reactionType}>
+                  {REACTION_EMOJI_MAP[r.reactionType] ?? '👍'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
