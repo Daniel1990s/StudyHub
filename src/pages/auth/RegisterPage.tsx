@@ -143,7 +143,7 @@ export function RegisterPage() {
 
                   <div className="space-y-1.5">
                     <Label htmlFor="email">Email address *</Label>
-                    <Input id="email" type="email" placeholder="abebe@university.edu" {...register('email')} />
+                    <Input id="email" type="email" placeholder="abebe@gmail.com" {...register('email')} />
                     {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
                   </div>
                 </div>

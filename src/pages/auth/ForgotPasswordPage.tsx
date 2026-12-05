@@ -59,7 +59,7 @@ export function ForgotPasswordPage() {
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Email address</Label>
-                  <Input id="email" type="email" placeholder="alex@school.edu" {...register('email')} />
+                  <Input id="email" type="email" placeholder="abebe@gmail.com" {...register('email')} />
                   {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
                 </div>
                 <Button type="submit" className="w-full" disabled={isSubmitting}>
