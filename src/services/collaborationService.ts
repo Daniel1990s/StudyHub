@@ -291,7 +291,7 @@ export async function uploadLearningResource(params: {
   const db = requireDb();
   const uploaded = await uploadFileToStorage(params.file, `resources/${params.uploader.uid}`);
 
-  await addDoc(collection(db, 'resources'), {
+  const ref = await addDoc(collection(db, 'resources'), {
     title: params.title,
     description: params.description,
     subject: params.subject,
@@ -308,6 +308,18 @@ export async function uploadLearningResource(params: {
     downloadCount: 0,
     createdAt: serverTimestamp(),
   });
+
+  if (params.visibility === 'global' || params.visibility === 'school') {
+    void callApi('/api/notify-broadcast', {
+      type: 'resource',
+      title: `New Resource: ${params.title}`,
+      body: `${params.uploader.fullName} uploaded "${params.title}" (${params.subject}).`.slice(0, 140),
+      scope: params.visibility === 'school' ? 'school' : 'global',
+      schoolId: params.uploader.schoolId ?? null,
+      targetType: 'resource',
+      targetId: ref.id,
+    }).catch(() => null);
+  }
 }
 
 export async function getAuthorizedResourceUrl(resource: LearningResource): Promise<string> {

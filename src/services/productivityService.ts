@@ -84,7 +84,7 @@ export async function createCalendarEvent(params: {
   createdBy: string;
 }) {
   const db = requireDb();
-  await addDoc(collection(db, 'events'), {
+  const ref = await addDoc(collection(db, 'events'), {
     title: params.title,
     description: params.description ?? '',
     eventType: params.eventType,
@@ -95,6 +95,17 @@ export async function createCalendarEvent(params: {
     createdBy: params.createdBy,
     createdAt: serverTimestamp(),
   });
+  if (params.scope === 'global' || params.scope === 'school') {
+    void callApi('/api/notify-broadcast', {
+      type: 'event',
+      title: `New Event: ${params.title}`,
+      body: `Scheduled for ${new Date(params.startAt).toLocaleString()}.`.slice(0, 140),
+      scope: params.scope,
+      schoolId: params.schoolId ?? null,
+      targetType: 'event',
+      targetId: ref.id,
+    }).catch(() => null);
+  }
 }
 
 export async function updateCalendarEvent(

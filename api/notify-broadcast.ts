@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ApiError, getAdminServices, handleApiError, requireApprovedCaller } from './_lib/firebaseAdmin';
 
 const broadcastSchema = z.object({
-  type: z.enum(['announcement', 'poll', 'meeting']),
+  type: z.enum(['announcement', 'poll', 'meeting', 'resource', 'event', 'project', 'study_group']),
   title: z.string().trim().min(1).max(160),
   body: z.string().trim().min(1).max(300),
   scope: z.enum(['global', 'school']),

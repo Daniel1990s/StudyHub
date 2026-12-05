@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 import { GraduationCap, LogOut, Menu, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV } from '@/constants/navigation';
+import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { db, isFirebaseConfigured } from '@/lib/firebase/config';
 import { Avatar } from '@/components/ui/avatar';
@@ -28,14 +28,41 @@ export function AppLayout({
   const [pendingCount, setPendingCount] = useState(0);
   const [liveUnreadNotifs, setLiveUnreadNotifs] = useState(0);
   const [liveUnreadMessages, setLiveUnreadMessages] = useState(0);
+  const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
+  const [unreadNotifDocs, setUnreadNotifDocs] = useState<Array<{ id: string; category: string }>>([]);
   const prevPendingRef = useRef<number | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const resolveNotifCategory = (type?: string, targetType?: string): string => {
+    if (targetType === 'meeting' || type === 'meeting_invitation' || type === 'new_meeting') return 'meetings';
+    if (targetType === 'resource' || type === 'new_resource') return 'resources';
+    if (targetType === 'announcement' || targetType === 'poll' || type === 'new_announcement' || type === 'new_poll') {
+      return 'announcements';
+    }
+    if (targetType === 'event' || type === 'deadline_reminder' || type === 'new_event') return 'calendar';
+    if (targetType === 'project' || type === 'project_invitation' || type === 'new_project') return 'projects';
+    if (targetType === 'study_group' || type === 'study_group_invite' || type === 'new_study_group') return 'groups';
+    return 'notifications';
+  };
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db || !profile?.uid) return;
     const unsubNotifs = onSnapshot(
       query(collection(db, 'notifications'), where('recipientId', '==', profile.uid), where('read', '==', false)),
-      (snap) => setLiveUnreadNotifs(snap.size),
+      (snap) => {
+        setLiveUnreadNotifs(snap.size);
+        const counts: Record<string, number> = {};
+        const docsList: Array<{ id: string; category: string }> = [];
+        for (const d of snap.docs) {
+          const data = d.data() as { type?: string; targetType?: string };
+          const cat = resolveNotifCategory(data.type, data.targetType);
+          counts[cat] = (counts[cat] ?? 0) + 1;
+          docsList.push({ id: d.id, category: cat });
+        }
+        setCategoryCounts(counts);
+        setUnreadNotifDocs(docsList);
+      },
       () => null
     );
     const unsubMsgs = onSnapshot(
@@ -54,6 +81,32 @@ export function AppLayout({
       unsubMsgs();
     };
   }, [profile?.uid]);
+
+  // Clear category notification dots when the user visits the corresponding page
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db || unreadNotifDocs.length === 0) return;
+    const pathToCategory: Record<string, string> = {
+      '/app/meetings': 'meetings',
+      '/app/resources': 'resources',
+      '/app/announcements': 'announcements',
+      '/app/calendar': 'calendar',
+      '/app/projects': 'projects',
+      '/app/groups': 'groups',
+    };
+    const matchedCategory = Object.entries(pathToCategory).find(([prefix]) =>
+      location.pathname.startsWith(prefix)
+    )?.[1];
+    if (!matchedCategory) return;
+
+    const toMark = unreadNotifDocs.filter((item) => item.category === matchedCategory);
+    if (toMark.length === 0) return;
+
+    const batch = writeBatch(db);
+    for (const item of toMark.slice(0, 100)) {
+      batch.update(doc(db, 'notifications', item.id), { read: true });
+    }
+    void batch.commit().catch(() => null);
+  }, [location.pathname, unreadNotifDocs]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db || (role !== 'super_admin' && role !== 'school_admin')) {
@@ -86,6 +139,7 @@ export function AppLayout({
 
   const effectiveUnreadNotifs = unreadNotifications || liveUnreadNotifs;
   const effectiveUnreadMessages = unreadMessages || liveUnreadMessages;
+  const hasTopLevelNotification = effectiveUnreadNotifs > 0 || effectiveUnreadMessages > 0 || pendingCount > 0;
 
   const visibleAdminItems = ADMIN_NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
 
@@ -96,12 +150,25 @@ export function AppLayout({
     setSidebarOpen(false);
   };
 
-  const renderBadge = (badgeKey?: 'notifications' | 'messages') => {
+  const renderBadge = (badgeKey?: NavBadgeKey) => {
+    if (!badgeKey) return null;
     const count =
-      badgeKey === 'notifications' ? effectiveUnreadNotifs : badgeKey === 'messages' ? effectiveUnreadMessages : 0;
+      badgeKey === 'notifications'
+        ? effectiveUnreadNotifs
+        : badgeKey === 'messages'
+          ? effectiveUnreadMessages
+          : categoryCounts[badgeKey] ?? 0;
     if (!count) return null;
+    if (badgeKey === 'notifications' || badgeKey === 'messages') {
+      return (
+        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-destructive-foreground">
+          {count > 99 ? '99+' : count}
+        </span>
+      );
+    }
     return (
-      <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+      <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground">
+        <span className="h-1.5 w-1.5 rounded-full bg-white" />
         {count > 99 ? '99+' : count}
       </span>
     );
@@ -111,8 +178,14 @@ export function AppLayout({
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center justify-between border-b border-border px-4">
         <Link to="/app" className="flex items-center gap-2.5 font-semibold" onClick={() => setSidebarOpen(false)}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg brand-gradient text-white">
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-lg brand-gradient text-white">
             <GraduationCap className="h-4 w-4" />
+            {hasTopLevelNotification && (
+              <span
+                className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-card"
+                aria-label="New notifications"
+              />
+            )}
           </span>
           <span className="text-base font-bold tracking-tight">StudyHub</span>
         </Link>
@@ -225,11 +298,17 @@ export function AppLayout({
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden shrink-0"
+              className="relative lg:hidden shrink-0"
               aria-label="Open navigation"
               onClick={() => setSidebarOpen(true)}
             >
               <Menu className="h-5 w-5" />
+              {hasTopLevelNotification && (
+                <span
+                  className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-background"
+                  aria-label="New notifications"
+                />
+              )}
             </Button>
             <form onSubmit={handleQuickSearch} className="relative max-w-md flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
