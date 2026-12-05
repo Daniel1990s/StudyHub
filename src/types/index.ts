@@ -106,6 +106,7 @@ export interface RegistrationRequest {
   projectGroup?: string;
   bio?: string;
   interests?: string[];
+  emailVerified?: boolean;
   status: AccountStatus;
   submittedAt: unknown;
   reviewedAt?: unknown;

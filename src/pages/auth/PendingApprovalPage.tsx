@@ -24,13 +24,15 @@ export function PendingApprovalPage() {
       return;
     }
     if (firebaseUser) {
-      if (firebaseUser.emailVerified && profile && !profile.emailVerified) {
-        void callApi('/api/auth-admin', { action: 'markEmailVerified' })
-          .then(() => refreshAuth())
-          .catch(() => null);
-      }
       fetchMyRegistrationRequest(firebaseUser.uid)
-        .then(setRequest)
+        .then((reqDoc) => {
+          setRequest(reqDoc);
+          if (firebaseUser.emailVerified && (!profile?.emailVerified || (reqDoc && !reqDoc.emailVerified))) {
+            void callApi('/api/auth-admin', { action: 'markEmailVerified' })
+              .then(() => refreshAuth())
+              .catch(() => null);
+          }
+        })
         .catch(() => null);
     }
   }, [firebaseUser, profile, accountStatus, navigate, refreshAuth]);

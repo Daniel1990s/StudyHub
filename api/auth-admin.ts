@@ -74,7 +74,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const token = header.slice('Bearer '.length).trim();
       const decoded = await auth.verifyIdToken(token);
-      if (!decoded.email_verified) {
+      const authUser = await auth.getUser(decoded.uid);
+      if (!authUser.emailVerified) {
         throw new ApiError(400, 'Your email is not verified yet.');
       }
 
