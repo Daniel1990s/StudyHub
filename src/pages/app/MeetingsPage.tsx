@@ -45,8 +45,9 @@ export function MeetingsPage() {
   const [creating, setCreating] = useState(false);
 
   const [activeToken, setActiveToken] = useState<string | null>(null);
-  const [activeProvider, setActiveProvider] = useState<'livekit' | 'jitsi' | null>(null);
+  const [activeProvider, setActiveProvider] = useState<'livekit' | 'vdo' | null>(null);
   const [activeRoomName, setActiveRoomName] = useState<string | null>(null);
+  const [activeIsHost, setActiveIsHost] = useState(false);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
 
   const meetingsQuery = useQuery({
@@ -79,16 +80,17 @@ export function MeetingsPage() {
     }
   };
 
-  const handleJoin = async (meetingId: string) => {
+  const handleJoin = async (meetingId: string, hostId?: string) => {
     try {
       const res = await callGenerateLiveKitToken(meetingId);
       setActiveRoomName(res.roomName);
       setActiveMeetingId(meetingId);
-      if (res.provider !== 'jitsi' && res.token && isLiveKitConfigured) {
+      setActiveIsHost(Boolean(res.isHost || (hostId && hostId === profile?.uid)));
+      if (res.provider === 'livekit' && res.token && isLiveKitConfigured) {
         setActiveProvider('livekit');
         setActiveToken(res.token);
       } else {
-        setActiveProvider('jitsi');
+        setActiveProvider('vdo');
         setActiveToken(null);
       }
       void qc.invalidateQueries({ queryKey: ['meetings'] });
@@ -101,7 +103,16 @@ export function MeetingsPage() {
     setActiveToken(null);
     setActiveProvider(null);
     setActiveRoomName(null);
+    setActiveIsHost(false);
     setActiveMeetingId(null);
+  };
+
+  const getVdoRoomUrl = (roomName: string, isHost: boolean) => {
+    const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
+    return isHost
+      ? `https://vdo.ninja/?director=${cleanRoom}&label=${label}&webcam&autostart`
+      : `https://vdo.ninja/?room=${cleanRoom}&label=${label}&webcam&autostart`;
   };
 
   return (
@@ -203,16 +214,15 @@ export function MeetingsPage() {
               </LiveKitRoom>
             </div>
           </Card>
-        ) : activeProvider === 'jitsi' && activeRoomName ? (
+        ) : activeProvider === 'vdo' && activeRoomName ? (
           <Card className="overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3">
-              <CardTitle className="text-base">Live Meeting Room</CardTitle>
               <div className="flex items-center gap-2">
-                <a
-                  href={`https://meet.jit.si/StudyHub-${encodeURIComponent(activeRoomName)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <CardTitle className="text-base">Live Meeting Room</CardTitle>
+                {activeIsHost && <Badge variant="success">Host</Badge>}
+              </div>
+              <div className="flex items-center gap-2">
+                <a href={getVdoRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline">
                     <ExternalLink className="h-4 w-4" />
                     Open in Tab
@@ -227,7 +237,7 @@ export function MeetingsPage() {
             <div className="h-[540px] bg-black">
               <iframe
                 title="Live Meeting"
-                src={`https://meet.jit.si/StudyHub-${encodeURIComponent(activeRoomName)}#userInfo.displayName=${encodeURIComponent(profile?.fullName || 'Student')}`}
+                src={getVdoRoomUrl(activeRoomName, activeIsHost)}
                 allow="camera; microphone; fullscreen; display-capture; autoplay"
                 className="h-full w-full border-0"
               />
@@ -262,7 +272,7 @@ export function MeetingsPage() {
                 </CardHeader>
                 <CardContent className="flex items-center gap-2">
                   {m.status !== 'ended' && (
-                    <Button size="sm" className="flex-1" onClick={() => void handleJoin(m.id)}>
+                    <Button size="sm" className="flex-1" onClick={() => void handleJoin(m.id, m.hostId)}>
                       <Video className="h-3.5 w-3.5" />
                       {m.status === 'scheduled' && (m.hostId === profile?.uid || isAdminRole(role))
                         ? 'Start Meeting'

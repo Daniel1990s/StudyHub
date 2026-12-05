@@ -21,6 +21,7 @@ import type {
   CalendarEvent,
   LearningResource,
   Poll,
+  PollOption,
   Post,
   Project,
   School,
@@ -278,7 +279,10 @@ export async function hasVotedInPoll(pollId: string, userId: string): Promise<bo
   return snap.exists();
 }
 
-export async function updatePoll(id: string, updates: { title: string; description?: string; closed?: boolean }) {
+export async function updatePoll(
+  id: string,
+  updates: { title: string; description?: string; closed?: boolean; options?: PollOption[] }
+) {
   const db = requireDb();
   await updateDoc(doc(db, 'polls', id), updates);
 }

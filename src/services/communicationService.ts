@@ -240,8 +240,8 @@ export async function callCreateMeeting(data: {
 
 export async function callGenerateLiveKitToken(
   meetingId: string
-): Promise<{ provider?: 'livekit' | 'jitsi'; token?: string; roomName: string }> {
-  return callApi<{ provider?: 'livekit' | 'jitsi'; token?: string; roomName: string }>('/api/meetings', {
+): Promise<{ provider?: 'livekit' | 'vdo'; token?: string; roomName: string; isHost?: boolean }> {
+  return callApi<{ provider?: 'livekit' | 'vdo'; token?: string; roomName: string; isHost?: boolean }>('/api/meetings', {
     action: 'generateLiveKitToken',
     meetingId,
   });

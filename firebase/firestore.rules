@@ -1145,7 +1145,7 @@ service cloud.firestore {
 
       allow update: if isApprovedAndVerified() && (
         ((resource.data.authorId == request.auth.uid || isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))) &&
-         areImmutableFieldsUnchanged(['authorId', 'createdAt', 'totalVotes', 'options']) &&
+         areImmutableFieldsUnchanged(['authorId', 'createdAt', 'totalVotes']) &&
          isValidPoll()) ||
         (resource.data.closed != true &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['options', 'totalVotes']) &&

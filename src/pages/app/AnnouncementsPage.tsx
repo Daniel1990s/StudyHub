@@ -140,6 +140,7 @@ export function AnnouncementsPage() {
   const openEditPoll = (p: Poll) => {
     setEditingPoll(p);
     setPollTitle(p.title);
+    setPollOptions(p.options.map((o) => o.label).join('\n'));
     setPollClosed(Boolean(p.closed));
     setPollOpen(true);
   };
@@ -147,22 +148,31 @@ export function AnnouncementsPage() {
   const handleSavePoll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !pollTitle.trim()) return;
+    const labels = pollOptions
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (labels.length < 2) {
+      toast.error('Provide at least two poll options.');
+      return;
+    }
     try {
       if (editingPoll) {
+        const updatedOptions = labels.map((label, idx) => {
+          const existing = editingPoll.options[idx];
+          return {
+            id: existing?.id ?? `opt_${idx}`,
+            label,
+            votesCount: existing?.label === label ? (existing.votesCount ?? 0) : (existing?.votesCount ?? 0),
+          };
+        });
         await updatePoll(editingPoll.id, {
           title: pollTitle.trim(),
+          options: updatedOptions,
           closed: pollClosed,
         });
         toast.success('Poll updated.');
       } else {
-        const labels = pollOptions
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (labels.length < 2) {
-          toast.error('Provide at least two poll options.');
-          return;
-        }
         await createPoll({
           title: pollTitle.trim(),
           optionLabels: labels,
@@ -217,12 +227,11 @@ export function AnnouncementsPage() {
                     <Label htmlFor="pTitle">Question</Label>
                     <Input id="pTitle" value={pollTitle} onChange={(e) => setPollTitle(e.target.value)} required />
                   </div>
-                  {!editingPoll ? (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="pOpts">Options (one per line)</Label>
-                      <Textarea id="pOpts" value={pollOptions} onChange={(e) => setPollOptions(e.target.value)} required />
-                    </div>
-                  ) : (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pOpts">Options (one per line)</Label>
+                    <Textarea id="pOpts" value={pollOptions} onChange={(e) => setPollOptions(e.target.value)} required />
+                  </div>
+                  {editingPoll && (
                     <label className="flex items-center gap-2 text-sm">
                       <input
                         type="checkbox"

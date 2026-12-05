@@ -151,12 +151,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (!authorized) throw new ApiError(403, 'You are not authorized to join this meeting.');
 
-      if (meeting.status === 'scheduled' && (meeting.hostId === caller.uid || caller.role === 'super_admin' || caller.role === 'school_admin')) {
+      const isHost = meeting.hostId === caller.uid;
+      if (meeting.status === 'scheduled' && (isHost || caller.role === 'super_admin' || caller.role === 'school_admin')) {
         await meetingSnap.ref.update({ status: 'live' });
       }
 
       if (!key || !secret) {
-        return res.json({ provider: 'jitsi', roomName: meeting.liveKitRoomName });
+        return res.json({ provider: 'vdo', roomName: meeting.liveKitRoomName, isHost });
       }
 
       const userSnap = await db.collection('users').doc(caller.uid).get();
@@ -173,9 +174,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         canPublish: true,
         canSubscribe: true,
         canPublishData: true,
+        roomAdmin: isHost,
       });
 
-      return res.json({ provider: 'livekit', token: await at.toJwt(), roomName: meeting.liveKitRoomName });
+      return res.json({ provider: 'livekit', token: await at.toJwt(), roomName: meeting.liveKitRoomName, isHost });
     }
 
     if (action === 'endMeeting') {
