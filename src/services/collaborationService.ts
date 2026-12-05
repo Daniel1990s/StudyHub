@@ -13,9 +13,10 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref } from 'firebase/storage';
 import { callApi } from '@/lib/api/client';
 import { requireDb, requireStorage } from '@/lib/firebase/config';
+import { uploadFileToStorage } from '@/lib/storage/upload';
 import { validateResourceFile } from '@/lib/validation/schemas';
 import type {
   LearningResource,
@@ -256,13 +257,8 @@ export async function uploadLearningResource(params: {
     throw new Error(validation.error);
   }
 
-  const storage = requireStorage();
   const db = requireDb();
-  const safeName = params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storagePath = `resources/${params.uploader.uid}/${Date.now()}_${safeName}`;
-  const storageRef = ref(storage, storagePath);
-
-  await uploadBytes(storageRef, params.file, { contentType: params.file.type || 'application/octet-stream' });
+  const uploaded = await uploadFileToStorage(params.file, `resources/${params.uploader.uid}`);
 
   await addDoc(collection(db, 'resources'), {
     title: params.title,
@@ -270,9 +266,9 @@ export async function uploadLearningResource(params: {
     subject: params.subject,
     grade: params.grade ?? '',
     topic: params.topic ?? '',
-    schoolId: params.uploader.schoolId,
+    schoolId: params.uploader.schoolId ?? null,
     fileName: params.file.name,
-    storagePath,
+    storagePath: uploaded.storagePath,
     contentType: params.file.type || 'application/octet-stream',
     fileSize: params.file.size,
     uploaderId: params.uploader.uid,
@@ -284,9 +280,11 @@ export async function uploadLearningResource(params: {
 }
 
 export async function getAuthorizedResourceUrl(resource: LearningResource): Promise<string> {
-  const storage = requireStorage();
   const db = requireDb();
-  const url = await getDownloadURL(ref(storage, resource.storagePath));
+  const url =
+    resource.storagePath.startsWith('http://') || resource.storagePath.startsWith('https://')
+      ? resource.storagePath
+      : await getDownloadURL(ref(requireStorage(), resource.storagePath));
   await updateDoc(doc(db, 'resources', resource.id), { downloadCount: increment(1) });
   return url;
 }

@@ -17,8 +17,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { requireAuth, requireDb, requireStorage } from '@/lib/firebase/config';
+import { requireAuth, requireDb } from '@/lib/firebase/config';
+import { uploadFileToStorage } from '@/lib/storage/upload';
 import type { RegistrationRequest, School } from '@/types';
 
 export interface RegisterPayload {
@@ -66,11 +66,8 @@ export async function registerStudent(payload: RegisterPayload) {
 
   let photoURL = '';
   if (payload.photoFile) {
-    const storage = requireStorage();
-    const safeName = payload.photoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const photoRef = ref(storage, `avatars/${user.uid}/${Date.now()}_${safeName}`);
-    await uploadBytes(photoRef, payload.photoFile, { contentType: payload.photoFile.type });
-    photoURL = await getDownloadURL(photoRef);
+    const uploaded = await uploadFileToStorage(payload.photoFile, `avatars/${user.uid}`);
+    photoURL = uploaded.url;
   }
 
   await updateProfile(user, {

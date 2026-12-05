@@ -13,9 +13,9 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { callApi } from '@/lib/api/client';
-import { requireDb, requireStorage } from '@/lib/firebase/config';
+import { requireDb } from '@/lib/firebase/config';
+import { uploadFileToStorage } from '@/lib/storage/upload';
 import type { AppNotification, ChatMessage, Conversation, Meeting, PostAttachment, UserProfile } from '@/types';
 
 export function canMessageUser(
@@ -112,18 +112,13 @@ export async function sendChatMessage(params: {
   const attachments: PostAttachment[] = [];
 
   if (params.file) {
-    const storage = requireStorage();
-    const safeName = params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `messages/${params.conversationId}/${Date.now()}_${safeName}`;
-    const storageRef = ref(storage, path);
-    await uploadBytes(storageRef, params.file, { contentType: params.file.type });
-    const url = await getDownloadURL(storageRef);
+    const uploaded = await uploadFileToStorage(params.file, `messages/${params.conversationId}`);
     attachments.push({
       name: params.file.name,
-      url,
-      contentType: params.file.type,
+      url: uploaded.url,
+      contentType: params.file.type || 'application/octet-stream',
       size: params.file.size,
-      storagePath: path,
+      storagePath: uploaded.storagePath,
     });
   }
 

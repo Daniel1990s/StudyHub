@@ -22,6 +22,8 @@ Add these in **Vercel -> Project Settings -> Environment Variables**:
 - `VITE_FIREBASE_APP_ID`
 - `VITE_FIREBASE_VAPID_KEY`
 - `VITE_LIVEKIT_URL`
+- `VITE_CLOUDINARY_CLOUD_NAME`
+- `VITE_CLOUDINARY_UPLOAD_PRESET`
 - `VITE_USE_FIREBASE_EMULATORS=false`
 
 **Backend Secrets (NO `VITE_` prefix — never exposed to the browser):**

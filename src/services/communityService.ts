@@ -15,8 +15,8 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { requireDb, requireStorage } from '@/lib/firebase/config';
+import { requireDb } from '@/lib/firebase/config';
+import { uploadFileToStorage } from '@/lib/storage/upload';
 import type { Comment, Post, PostAttachment, PostType, ReactionType, UserProfile, VisibilityScope } from '@/types';
 
 export async function fetchPostsFeed(params: {
@@ -79,19 +79,14 @@ export async function createPost(params: {
   const attachments: PostAttachment[] = [];
 
   if (params.files && params.files.length > 0) {
-    const storage = requireStorage();
     for (const file of params.files.slice(0, 4)) {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const path = `posts/${params.author.uid}/${Date.now()}_${safeName}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file, { contentType: file.type });
-      const url = await getDownloadURL(storageRef);
+      const uploaded = await uploadFileToStorage(file, `posts/${params.author.uid}`);
       attachments.push({
         name: file.name,
-        url,
-        contentType: file.type,
+        url: uploaded.url,
+        contentType: file.type || 'application/octet-stream',
         size: file.size,
-        storagePath: path,
+        storagePath: uploaded.storagePath,
       });
     }
   }
@@ -100,14 +95,14 @@ export async function createPost(params: {
     authorId: params.author.uid,
     authorName: params.author.fullName,
     authorPhotoURL: params.author.photoURL ?? '',
-    authorSchoolId: params.author.schoolId,
+    authorSchoolId: params.author.schoolId ?? null,
     authorSchoolName: params.author.schoolName ?? '',
     type: params.type,
     title: params.title ?? '',
     content: params.content,
     media: attachments,
     visibility: params.visibility,
-    schoolId: params.schoolId ?? (params.visibility === 'school' ? params.author.schoolId : null),
+    schoolId: params.schoolId ?? (params.visibility === 'school' ? (params.author.schoolId ?? null) : null),
     projectId: params.projectId ?? null,
     groupId: params.groupId ?? null,
     hashtags: params.hashtags ?? [],
