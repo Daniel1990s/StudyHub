@@ -125,7 +125,7 @@ export function AppLayout({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const verifiedPending = snap.docs.filter((d) => d.data()?.emailVerified === true).length;
+        const verifiedPending = snap.docs.filter((d) => d.data()?.emailVerified !== false).length;
         if (prevPendingRef.current !== null && verifiedPending > prevPendingRef.current) {
           toast.info('New student registration request waiting for approval!');
         }

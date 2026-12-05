@@ -129,7 +129,7 @@ export async function fetchRegistrationRequests(schoolId?: string): Promise<Regi
   const snap = await getDocs(q);
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as RegistrationRequest & { emailVerified?: boolean })
-    .filter((r) => r.status !== 'pending' || r.emailVerified === true);
+    .filter((r) => r.status !== 'pending' || r.emailVerified !== false);
 }
 
 export async function fetchAdminUsers(schoolId?: string): Promise<UserProfile[]> {

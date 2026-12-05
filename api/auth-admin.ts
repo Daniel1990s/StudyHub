@@ -82,10 +82,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const userRef = db.collection('users').doc(uid);
       const reqRef = db.collection('registrationRequests').doc(uid);
       const [userSnap, reqSnap] = await Promise.all([userRef.get(), reqRef.get()]);
+      const alreadyVerified = reqSnap.exists && reqSnap.data()?.emailVerified === true;
 
       await userRef.set({ emailVerified: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       if (reqSnap.exists) {
         await reqRef.set({ emailVerified: true }, { merge: true });
+      }
+
+      if (alreadyVerified) {
+        return res.json({ emailVerified: true, alreadyVerified: true });
       }
 
       const userData = userSnap.data() ?? {};

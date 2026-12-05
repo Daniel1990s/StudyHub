@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { fetchMyRegistrationRequest } from '@/services/authService';
+import { callApi } from '@/lib/api/client';
 import { formatDateTime } from '@/lib/utils/dates';
 import type { RegistrationRequest } from '@/types';
 
@@ -23,11 +24,16 @@ export function PendingApprovalPage() {
       return;
     }
     if (firebaseUser) {
+      if (firebaseUser.emailVerified && profile && !profile.emailVerified) {
+        void callApi('/api/auth-admin', { action: 'markEmailVerified' })
+          .then(() => refreshAuth())
+          .catch(() => null);
+      }
       fetchMyRegistrationRequest(firebaseUser.uid)
         .then(setRequest)
         .catch(() => null);
     }
-  }, [firebaseUser, accountStatus, navigate]);
+  }, [firebaseUser, profile, accountStatus, navigate, refreshAuth]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
