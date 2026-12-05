@@ -1,19 +1,29 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, LogOut, MailCheck, RefreshCw } from 'lucide-react';
+import { Loader2, LogOut, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { resendVerification } from '@/services/authService';
+import { callApi } from '@/lib/api/client';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function VerifyEmailPage() {
   const { firebaseUser, refreshAuth, logout } = useAuth();
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [humanAnswer, setHumanAnswer] = useState('');
   const navigate = useNavigate();
+
+  const challenge = useMemo(() => {
+    const a = Math.floor(Math.random() * 8) + 2;
+    const b = Math.floor(Math.random() * 8) + 2;
+    return { a, b, expected: String(a + b) };
+  }, []);
 
   const handleResend = async () => {
     if (!firebaseUser) return;
@@ -30,11 +40,16 @@ export function VerifyEmailPage() {
 
   const handleCheck = async () => {
     if (!firebaseUser) return;
+    if (humanAnswer.trim() !== challenge.expected) {
+      toast.error('Please solve the human verification question correctly.');
+      return;
+    }
     setChecking(true);
     try {
       const verified = await refreshAuth();
       if (verified) {
-        toast.success('Email verified!');
+        await callApi('/api/auth-admin', { action: 'markEmailVerified' });
+        toast.success('Email & human verification complete! Waiting for admin approval.');
         navigate('/pending-approval');
       } else {
         toast.info('Email is not verified yet. Please click the link in your inbox.');
@@ -56,10 +71,28 @@ export function VerifyEmailPage() {
             </div>
             <CardTitle>Verify your email address</CardTitle>
             <CardDescription>
-              We sent a verification link to <strong>{firebaseUser?.email}</strong>. Verify your email to continue.
+              We sent a verification link to <strong>{firebaseUser?.email}</strong>. Verify your email and complete the
+              human check below to submit your application for admin approval.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border border-border bg-secondary/40 p-3.5 text-left space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <ShieldCheck className="h-4 w-4" />
+                Human Verification (Anti-Bot Check)
+              </div>
+              <Label htmlFor="humanCheck" className="text-xs">
+                What is {challenge.a} + {challenge.b}?
+              </Label>
+              <Input
+                id="humanCheck"
+                inputMode="numeric"
+                placeholder="Enter answer"
+                value={humanAnswer}
+                onChange={(e) => setHumanAnswer(e.target.value)}
+              />
+            </div>
+
             <Button className="w-full" onClick={handleCheck} disabled={checking}>
               {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               I have verified my email

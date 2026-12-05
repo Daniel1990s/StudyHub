@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { GraduationCap, LogOut, Menu, Search, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { db, isFirebaseConfigured } from '@/lib/firebase/config';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/common/theme-toggle';
@@ -22,7 +25,51 @@ export function AppLayout({
   const { profile, role, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pendingCount, setPendingCount] = useState(0);
+  const [liveUnreadNotifs, setLiveUnreadNotifs] = useState(0);
+  const prevPendingRef = useRef<number | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db || !profile?.uid) return;
+    const unsubNotifs = onSnapshot(
+      query(collection(db, 'notifications'), where('recipientId', '==', profile.uid), where('read', '==', false)),
+      (snap) => setLiveUnreadNotifs(snap.size),
+      () => null
+    );
+    return () => unsubNotifs();
+  }, [profile?.uid]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db || (role !== 'super_admin' && role !== 'school_admin')) {
+      setPendingCount(0);
+      return;
+    }
+    const q =
+      role === 'school_admin' && profile?.schoolId
+        ? query(
+            collection(db, 'registrationRequests'),
+            where('schoolId', '==', profile.schoolId),
+            where('status', '==', 'pending')
+          )
+        : query(collection(db, 'registrationRequests'), where('status', '==', 'pending'));
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const verifiedPending = snap.docs.filter((d) => d.data()?.emailVerified === true).length;
+        if (prevPendingRef.current !== null && verifiedPending > prevPendingRef.current) {
+          toast.info('New student registration request waiting for approval!');
+        }
+        prevPendingRef.current = verifiedPending;
+        setPendingCount(verifiedPending);
+      },
+      () => null
+    );
+    return () => unsub();
+  }, [role, profile?.schoolId]);
+
+  const effectiveUnreadNotifs = unreadNotifications || liveUnreadNotifs;
 
   const visibleAdminItems = ADMIN_NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
 
@@ -34,7 +81,8 @@ export function AppLayout({
   };
 
   const renderBadge = (badgeKey?: 'notifications' | 'messages') => {
-    const count = badgeKey === 'notifications' ? unreadNotifications : badgeKey === 'messages' ? unreadMessages : 0;
+    const count =
+      badgeKey === 'notifications' ? effectiveUnreadNotifs : badgeKey === 'messages' ? unreadMessages : 0;
     if (!count) return null;
     return (
       <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
@@ -109,6 +157,12 @@ export function AppLayout({
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span className="truncate">{item.label}</span>
+                  {pendingCount > 0 && (
+                    <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground">
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                      {pendingCount}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}

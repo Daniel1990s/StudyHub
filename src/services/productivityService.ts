@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -10,8 +11,10 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
+import { callApi } from '@/lib/api/client';
 import { requireDb } from '@/lib/firebase/config';
 import type {
   Announcement,
@@ -92,6 +95,23 @@ export async function createCalendarEvent(params: {
   });
 }
 
+export async function updateCalendarEvent(
+  eventId: string,
+  updates: { title: string; eventType: CalendarEvent['eventType']; startAt: string }
+) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'events', eventId), {
+    title: updates.title,
+    eventType: updates.eventType,
+    startAt: new Date(updates.startAt),
+  });
+}
+
+export async function deleteCalendarEvent(eventId: string) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'events', eventId));
+}
+
 // Announcements
 export async function fetchAnnouncements(schoolId?: string): Promise<Announcement[]> {
   const db = requireDb();
@@ -124,11 +144,20 @@ export async function createAnnouncement(params: {
   priority: 'normal' | 'important' | 'urgent';
 }) {
   const db = requireDb();
-  await addDoc(collection(db, 'announcements'), {
+  const ref = await addDoc(collection(db, 'announcements'), {
     ...params,
     schoolId: params.schoolId ?? null,
     createdAt: serverTimestamp(),
   });
+  void callApi('/api/notify-broadcast', {
+    type: 'announcement',
+    title: `Announcement: ${params.title}`,
+    body: params.content.slice(0, 140),
+    scope: params.scope === 'school' ? 'school' : 'global',
+    schoolId: params.schoolId ?? null,
+    targetType: 'announcement',
+    targetId: ref.id,
+  }).catch(() => null);
 }
 
 // Polls
@@ -164,7 +193,7 @@ export async function createPoll(params: {
   closesAt?: string;
 }) {
   const db = requireDb();
-  await addDoc(collection(db, 'polls'), {
+  const ref = await addDoc(collection(db, 'polls'), {
     title: params.title,
     description: params.description ?? '',
     options: params.optionLabels.map((label, idx) => ({ id: `opt_${idx}`, label, votesCount: 0 })),
@@ -177,6 +206,15 @@ export async function createPoll(params: {
     totalVotes: 0,
     createdAt: serverTimestamp(),
   });
+  void callApi('/api/notify-broadcast', {
+    type: 'poll',
+    title: 'New Community Poll',
+    body: params.title.slice(0, 140),
+    scope: params.scope === 'school' ? 'school' : 'global',
+    schoolId: params.schoolId ?? null,
+    targetType: 'poll',
+    targetId: ref.id,
+  }).catch(() => null);
 }
 
 export async function voteInPoll(pollId: string, userId: string, selectedOptionIds: string[]) {

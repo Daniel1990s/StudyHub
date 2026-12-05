@@ -2,7 +2,7 @@ import type { AccountStatus, UserRole } from '@/types';
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Super Admin',
-  school_admin: 'School Admin',
+  school_admin: 'University Admin',
   project_leader: 'Project Leader',
   student: 'Student',
 };

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Ban, Building2, Compass, Globe2, MessageSquare, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,55 +8,107 @@ import { useAuth } from '@/app/providers/AuthProvider';
 import { PostFeedWidget } from '@/features/posts/PostFeedWidget';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { blockUser, fetchApprovedStudents } from '@/services/communityService';
+import { fetchAllSchools, fetchPlatformSettings } from '@/services/adminService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function GlobalCommunityPage() {
+  const { role } = useAuth();
+  const settingsQuery = useQuery({
+    queryKey: ['platform-settings'],
+    queryFn: fetchPlatformSettings,
+  });
+
+  const globalEnabled = settingsQuery.data?.featureFlags?.globalCommunity !== false;
+
   return (
     <AppLayout>
       <div className="space-y-6">
         <div>
           <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider">
             <Globe2 className="h-4 w-4" />
-            Cross-School Network
+            Cross-University Network
           </div>
           <h1 className="text-2xl font-bold tracking-tight">Global Community</h1>
           <p className="text-sm text-muted-foreground">
-            Discuss ideas, ask academic questions, and collaborate with approved students across all schools.
+            Discuss ideas, ask academic questions, and collaborate with approved students across all universities.
           </p>
         </div>
-        <PostFeedWidget visibility="global" title="Global Discussions" />
+        {!globalEnabled && role !== 'super_admin' ? (
+          <EmptyState
+            icon={Globe2}
+            title="Global Community Disabled"
+            description="The cross-university Global Community feed is currently disabled by the platform administrator."
+          />
+        ) : (
+          <PostFeedWidget visibility="global" title="Global Discussions" />
+        )}
       </div>
     </AppLayout>
   );
 }
 
 export function MySchoolPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const [selectedUniId, setSelectedUniId] = useState<string>('');
+
+  const universitiesQuery = useQuery({
+    queryKey: ['all-universities-select'],
+    queryFn: fetchAllSchools,
+    enabled: role === 'super_admin',
+  });
+
+  const activeUniId =
+    role === 'super_admin'
+      ? selectedUniId || profile?.schoolId || universitiesQuery.data?.[0]?.id || ''
+      : profile?.schoolId || '';
+
+  const activeUniName =
+    role === 'super_admin'
+      ? universitiesQuery.data?.find((u) => u.id === activeUniId)?.name || 'Select University'
+      : profile?.schoolName || 'My University';
+
   return (
     <AppLayout>
       <div className="space-y-6">
-        <div>
-          <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider">
-            <Building2 className="h-4 w-4" />
-            School Community
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider">
+              <Building2 className="h-4 w-4" />
+              University Community
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">{activeUniName}</h1>
+            <p className="text-sm text-muted-foreground">
+              Posts, questions, and updates for students and admins in this university.
+            </p>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">{profile?.schoolName || 'My School'}</h1>
-          <p className="text-sm text-muted-foreground">
-            Posts, questions, and updates visible only to students and admins in your school.
-          </p>
+          {role === 'super_admin' && (universitiesQuery.data ?? []).length > 0 && (
+            <Select
+              aria-label="Select university"
+              value={activeUniId}
+              onChange={(e) => setSelectedUniId(e.target.value)}
+              className="sm:w-64"
+            >
+              {(universitiesQuery.data ?? []).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          )}
         </div>
-        {profile?.schoolId ? (
-          <PostFeedWidget visibility="school" schoolId={profile.schoolId} title="School Feed" />
+        {activeUniId ? (
+          <PostFeedWidget visibility="school" schoolId={activeUniId} title="University Feed" />
         ) : (
           <EmptyState
             icon={Building2}
-            title="No school assigned"
-            description="Your profile does not have a school ID associated yet."
+            title="No university selected"
+            description="Your profile does not have a university assigned yet."
           />
         )}
       </div>
@@ -68,8 +120,8 @@ export function ExplorePage() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [gradeFilter, setGradeFilter] = useState('');
-  const [skillFilter, setSkillFilter] = useState('');
+  const [batchFilter, setBatchFilter] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
 
   const studentsQuery = useQuery({
     queryKey: ['student-directory'],
@@ -84,10 +136,9 @@ export function ExplorePage() {
       s.fullName.toLowerCase().includes(search.toLowerCase()) ||
       (s.schoolName ?? '').toLowerCase().includes(search.toLowerCase()) ||
       (s.interests ?? []).some((i) => i.toLowerCase().includes(search.toLowerCase()));
-    const matchesGrade = !gradeFilter.trim() || (s.grade ?? '').toLowerCase().includes(gradeFilter.toLowerCase());
-    const matchesSkill =
-      !skillFilter.trim() || (s.skills ?? []).some((sk) => sk.toLowerCase().includes(skillFilter.toLowerCase()));
-    return matchesSearch && matchesGrade && matchesSkill;
+    const matchesBatch = !batchFilter.trim() || (s.grade ?? '').toLowerCase().includes(batchFilter.toLowerCase());
+    const matchesDept = !deptFilter.trim() || (s.department ?? '').toLowerCase().includes(deptFilter.toLowerCase());
+    return matchesSearch && matchesBatch && matchesDept;
   });
 
   const handleBlock = async (targetUid: string, name: string) => {
@@ -111,14 +162,26 @@ export function ExplorePage() {
           </div>
           <h1 className="text-2xl font-bold tracking-tight">Explore Students</h1>
           <p className="text-sm text-muted-foreground">
-            Discover students from your school and partner schools by interests, grade, and skills.
+            Discover students by university, batch/year, department, section, and interests.
           </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input placeholder="Search name, school, interests..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          <Input placeholder="Filter by grade..." value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} />
-          <Input placeholder="Filter by skill..." value={skillFilter} onChange={(e) => setSkillFilter(e.target.value)} />
+          <Input
+            placeholder="Search name, university, interests..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <Input
+            placeholder="Filter by batch/year (e.g. 3rd Year)..."
+            value={batchFilter}
+            onChange={(e) => setBatchFilter(e.target.value)}
+          />
+          <Input
+            placeholder="Filter by department..."
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+          />
         </div>
 
         {filtered.length === 0 ? (
@@ -132,7 +195,7 @@ export function ExplorePage() {
             {filtered.map((student) => (
               <Card key={student.uid}>
                 <CardContent className="p-5 space-y-4">
-                  <div className="flex items-start gap-3">
+                  <Link to={`/app/users/${student.uid}`} className="flex items-start gap-3 group">
                     <Avatar
                       src={student.photoURL}
                       name={student.fullName}
@@ -140,13 +203,21 @@ export function ExplorePage() {
                       online={student.onlineStatusPreference}
                     />
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate font-semibold">{student.fullName}</h2>
+                      <h2 className="truncate font-semibold group-hover:text-primary group-hover:underline">
+                        {student.fullName}
+                      </h2>
                       <p className="text-xs text-muted-foreground truncate">
-                        {student.showSchool !== false ? student.schoolName || student.schoolId : 'School hidden'} ·{' '}
+                        {student.showSchool !== false ? student.schoolName || student.schoolId : 'University hidden'} ·{' '}
                         {student.grade}
                       </p>
+                      {(student.department || student.section) && (
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {student.department}
+                          {student.section ? ` · ${student.section}` : ''}
+                        </p>
+                      )}
                     </div>
-                  </div>
+                  </Link>
 
                   {student.bio && <p className="text-xs text-muted-foreground line-clamp-2">{student.bio}</p>}
 
@@ -161,14 +232,16 @@ export function ExplorePage() {
                   )}
 
                   <div className="flex items-center gap-2 pt-2 border-t border-border">
+                    <Button size="sm" variant="outline" asChild className="flex-1">
+                      <Link to={`/app/users/${student.uid}`}>View Profile</Link>
+                    </Button>
                     <Button
                       size="sm"
-                      variant="outline"
                       className="flex-1"
                       onClick={() => navigate(`/app/messages?with=${student.uid}`)}
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
-                      Message
+                      Inbox
                     </Button>
                     <Button
                       size="sm"

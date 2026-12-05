@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { canCreateProjects } from '@/constants/roles';
+import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,19 +28,22 @@ export function ProjectsPage() {
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Academic');
+  const [category, setCategory] = useState<string>(ETHIOPIAN_DEPARTMENTS[0]);
   const [subject, setSubject] = useState('');
   const [visibility, setVisibility] = useState<'global' | 'school' | 'private'>('global');
   const [creating, setCreating] = useState(false);
 
   const projectsQuery = useQuery({
-    queryKey: ['projects', profile?.schoolId],
-    queryFn: () => fetchVisibleProjects(profile?.schoolId),
+    queryKey: ['projects', profile?.schoolId, profile?.uid, role],
+    queryFn: () => fetchVisibleProjects(profile?.schoolId, profile?.uid, role),
   });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim() || !subject.trim()) return;
+    if (!title.trim() || !description.trim() || !subject.trim()) {
+      toast.error('Please fill in title, subject, and description.');
+      return;
+    }
     setCreating(true);
     try {
       await callCreateProject({
@@ -78,7 +82,7 @@ export function ProjectsPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
             <p className="text-sm text-muted-foreground">
-              Collaborate on academic and student-led projects with Kanban task boards.
+              Collaborate on department, section, and group projects with Kanban task boards.
             </p>
           </div>
           {canCreateProjects(role) && (
@@ -95,22 +99,29 @@ export function ProjectsPage() {
                 </DialogHeader>
                 <form onSubmit={handleCreate} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="projTitle">Title</Label>
+                    <Label htmlFor="projTitle">Title *</Label>
                     <Input id="projTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="projCat">Category</Label>
+                      <Label htmlFor="projCat">Department / Category *</Label>
                       <Select id="projCat" value={category} onChange={(e) => setCategory(e.target.value)}>
-                        <option value="Academic">Academic</option>
-                        <option value="Engineering">Engineering</option>
-                        <option value="Science">Science</option>
-                        <option value="Community">Community</option>
+                        {ETHIOPIAN_DEPARTMENTS.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
+                          </option>
+                        ))}
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="projSub">Subject</Label>
-                      <Input id="projSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+                      <Label htmlFor="projSub">Course / Subject *</Label>
+                      <Input
+                        id="projSub"
+                        placeholder="e.g. Data Structures"
+                        value={subject}
+                        onChange={(e) => setSubject(e.target.value)}
+                        required
+                      />
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -120,13 +131,13 @@ export function ProjectsPage() {
                       value={visibility}
                       onChange={(e) => setVisibility(e.target.value as 'global' | 'school' | 'private')}
                     >
-                      <option value="global">Global (All schools)</option>
-                      <option value="school">My School only</option>
+                      <option value="global">Global (All universities)</option>
+                      <option value="school">My University only</option>
                       <option value="private">Private (Invite only)</option>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="projDesc">Description</Label>
+                    <Label htmlFor="projDesc">Description * (min 10 characters)</Label>
                     <Textarea
                       id="projDesc"
                       value={description}
@@ -152,11 +163,12 @@ export function ProjectsPage() {
             className="sm:max-w-xs"
           />
           <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sm:max-w-xs">
-            <option value="all">All categories</option>
-            <option value="Academic">Academic</option>
-            <option value="Engineering">Engineering</option>
-            <option value="Science">Science</option>
-            <option value="Community">Community</option>
+            <option value="all">All departments / categories</option>
+            {ETHIOPIAN_DEPARTMENTS.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
           </Select>
         </div>
 

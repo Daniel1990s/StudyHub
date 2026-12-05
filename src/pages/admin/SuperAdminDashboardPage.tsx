@@ -169,7 +169,7 @@ export function SuperAdminDashboardPage() {
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="approvals">Registrations</TabsTrigger>
-            <TabsTrigger value="schools">Schools</TabsTrigger>
+            <TabsTrigger value="schools">Universities</TabsTrigger>
             <TabsTrigger value="users">Users & Roles</TabsTrigger>
             <TabsTrigger value="moderation">Moderation</TabsTrigger>
             <TabsTrigger value="audit">Audit Logs</TabsTrigger>
@@ -182,7 +182,7 @@ export function SuperAdminDashboardPage() {
                 { label: 'Total Users', value: stats?.totalUsers ?? 0 },
                 { label: 'Approved Students', value: stats?.approvedStudents ?? 0 },
                 { label: 'Pending Approvals', value: stats?.pendingRegistrations ?? 0 },
-                { label: 'Schools', value: stats?.totalSchools ?? 0 },
+                { label: 'Universities', value: stats?.totalSchools ?? 0 },
                 { label: 'Active Projects', value: stats?.activeProjects ?? 0 },
                 { label: 'Study Groups', value: stats?.studyGroups ?? 0 },
                 { label: 'Resources', value: stats?.resourcesUploaded ?? 0 },
@@ -270,16 +270,16 @@ export function SuperAdminDashboardPage() {
           <TabsContent value="schools" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Register a New School</CardTitle>
-                <CardDescription>Create a verified school space for students and School Admins.</CardDescription>
+                <CardTitle>Register a New University</CardTitle>
+                <CardDescription>Create a verified university space for students and University Admins.</CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleCreateSchool} className="grid gap-4 sm:grid-cols-4 items-end">
                   <div className="space-y-1.5">
-                    <Label htmlFor="schoolName">School name</Label>
+                    <Label htmlFor="schoolName">University name</Label>
                     <Input
                       id="schoolName"
-                      placeholder="Oakridge High School"
+                      placeholder="Addis Ababa University"
                       value={schoolName}
                       onChange={(e) => {
                         setSchoolName(e.target.value);
@@ -307,14 +307,14 @@ export function SuperAdminDashboardPage() {
                     <Label htmlFor="schoolLoc">Location</Label>
                     <Input
                       id="schoolLoc"
-                      placeholder="Boston, MA"
+                      placeholder="Addis Ababa, Ethiopia"
                       value={schoolLocation}
                       onChange={(e) => setSchoolLocation(e.target.value)}
                     />
                   </div>
                   <Button type="submit" disabled={creatingSchool}>
                     <Plus className="h-4 w-4" />
-                    Add school
+                    Add university
                   </Button>
                 </form>
               </CardContent>
@@ -456,13 +456,13 @@ export function SuperAdminDashboardPage() {
                             onClick={() =>
                               void callAssignSchoolAdmin(u.uid, u.schoolId, u.role === 'school_admin')
                                 .then(() => {
-                                  toast.success('School Admin role updated.');
+                                  toast.success('University Admin role updated.');
                                   invalidateAll();
                                 })
                                 .catch((e) => toast.error(getFriendlyErrorMessage(e)))
                             }
                           >
-                            {u.role === 'school_admin' ? 'Revoke School Admin' : 'Make School Admin'}
+                            {u.role === 'school_admin' ? 'Revoke Uni Admin' : 'Make Uni Admin'}
                           </Button>
                           {u.accountStatus === 'suspended' ? (
                             <Button

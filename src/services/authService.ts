@@ -29,6 +29,7 @@ export interface RegisterPayload {
   schoolName?: string;
   grade: string;
   department?: string;
+  section?: string;
   bio?: string;
   interests?: string[];
   photoFile?: File | null;
@@ -95,6 +96,7 @@ export async function registerStudent(payload: RegisterPayload) {
     schoolName: payload.schoolName || '',
     grade: payload.grade,
     department: payload.department || '',
+    section: payload.section || '',
     bio: payload.bio || '',
     interests: payload.interests ?? [],
     skills: [],
@@ -122,8 +124,10 @@ export async function registerStudent(payload: RegisterPayload) {
     schoolName: payload.schoolName || '',
     grade: payload.grade,
     department: payload.department || '',
+    section: payload.section || '',
     bio: payload.bio || '',
     interests: payload.interests ?? [],
+    emailVerified: false,
     status: 'pending',
     submittedAt: serverTimestamp(),
   });

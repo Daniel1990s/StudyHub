@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Users } from 'lucide-react';
+import { Loader2, Lock, Plus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { isAdminRole } from '@/constants/roles';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +20,7 @@ import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { StudyGroup } from '@/types';
 
 export function StudyGroupsPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<StudyGroup | null>(null);
@@ -72,12 +73,15 @@ export function StudyGroupsPage() {
     }
   };
 
-  const filtered = (groupsQuery.data ?? []).filter(
-    (g) =>
+  const filtered = (groupsQuery.data ?? []).filter((g) => {
+    const matchesSearch =
       !search.trim() ||
       g.name.toLowerCase().includes(search.toLowerCase()) ||
-      g.subject.toLowerCase().includes(search.toLowerCase())
-  );
+      g.subject.toLowerCase().includes(search.toLowerCase());
+    if (!matchesSearch) return false;
+    if (g.visibility === 'public') return true;
+    return role === 'super_admin' || g.ownerId === profile?.uid;
+  });
 
   return (
     <AppLayout>
@@ -86,58 +90,60 @@ export function StudyGroupsPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Study Groups</h1>
             <p className="text-sm text-muted-foreground">
-              Collaborate in subject-focused study groups with peers from your school and beyond.
+              Public groups are open to all students; private groups are accessible only to invited members.
             </p>
           </div>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4" />
-                Create Study Group
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create Study Group</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="sgName">Group name</Label>
-                  <Input id="sgName" value={name} onChange={(e) => setName(e.target.value)} required />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sgSub">Subject</Label>
-                    <Input id="sgSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sgVis">Privacy</Label>
-                    <Select
-                      id="sgVis"
-                      value={visibility}
-                      onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
-                    >
-                      <option value="public">Public (Anyone can join)</option>
-                      <option value="private">Private (Request access)</option>
-                    </Select>
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="sgDesc">Description</Label>
-                  <Textarea
-                    id="sgDesc"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={creating}>
-                  {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Create Group
+          {isAdminRole(role) && (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4" />
+                  Create Study Group
                 </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create Study Group</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleCreate} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sgName">Group name</Label>
+                    <Input id="sgName" value={name} onChange={(e) => setName(e.target.value)} required />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sgSub">Subject</Label>
+                      <Input id="sgSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sgVis">Privacy</Label>
+                      <Select
+                        id="sgVis"
+                        value={visibility}
+                        onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
+                      >
+                        <option value="public">Public (Any user can access)</option>
+                        <option value="private">Private (Invited users only)</option>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sgDesc">Description</Label>
+                    <Textarea
+                      id="sgDesc"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={creating}>
+                    {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Create Group
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
 
         <Input
@@ -164,7 +170,11 @@ export function StudyGroupsPage() {
           <EmptyState
             icon={Users}
             title="No study groups yet"
-            description="Create a study group to start collaborating with classmates."
+            description={
+              isAdminRole(role)
+                ? 'Create a study group for students to collaborate.'
+                : 'Study groups created by administrators will appear here.'
+            }
           />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -173,7 +183,8 @@ export function StudyGroupsPage() {
                 <CardHeader>
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="secondary">{g.subject}</Badge>
-                    <Badge variant="outline" className="capitalize">
+                    <Badge variant="outline" className="capitalize inline-flex items-center gap-1">
+                      {g.visibility === 'private' && <Lock className="h-3 w-3" />}
                       {g.visibility}
                     </Badge>
                   </div>
@@ -186,9 +197,11 @@ export function StudyGroupsPage() {
                     <Button size="sm" variant="outline" onClick={() => setSelectedGroup(g)}>
                       Open
                     </Button>
-                    <Button size="sm" onClick={() => void handleJoin(g)}>
-                      {g.visibility === 'public' ? 'Join' : 'Request'}
-                    </Button>
+                    {g.visibility === 'public' && (
+                      <Button size="sm" onClick={() => void handleJoin(g)}>
+                        Join
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>

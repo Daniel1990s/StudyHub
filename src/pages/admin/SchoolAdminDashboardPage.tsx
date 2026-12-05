@@ -78,13 +78,13 @@ export function SchoolAdminDashboardPage() {
             <Building2 className="h-4 w-4" />
             {profile?.schoolName || schoolId}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">School Admin Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight">University Admin Dashboard</h1>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
-              <CardDescription>School Students</CardDescription>
+              <CardDescription>University Students</CardDescription>
               <CardTitle className="text-2xl">{stats?.approvedStudents ?? 0}</CardTitle>
             </CardHeader>
           </Card>
@@ -96,13 +96,13 @@ export function SchoolAdminDashboardPage() {
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardDescription>School Projects</CardDescription>
+              <CardDescription>University Projects</CardDescription>
               <CardTitle className="text-2xl">{stats?.activeProjects ?? 0}</CardTitle>
             </CardHeader>
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardDescription>Open School Reports</CardDescription>
+              <CardDescription>Open Reports</CardDescription>
               <CardTitle className="text-2xl">{stats?.openReports ?? 0}</CardTitle>
             </CardHeader>
           </Card>

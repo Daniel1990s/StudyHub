@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Download, FileText, Flag, Loader2, Upload } from 'lucide-react';
+import { BookOpen, Download, Edit3, FileText, Flag, Loader2, Pin, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -14,8 +14,10 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
+  deleteLearningResource,
   fetchResources,
   getAuthorizedResourceUrl,
+  updateResourceAdmin,
   uploadLearningResource,
 } from '@/services/collaborationService';
 import { submitReport } from '@/services/communityService';
@@ -23,7 +25,7 @@ import { validateResourceFile } from '@/lib/validation/schemas';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function ResourcesPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('');
@@ -38,8 +40,8 @@ export function ResourcesPage() {
   const [uploading, setUploading] = useState(false);
 
   const resourcesQuery = useQuery({
-    queryKey: ['resources', profile?.schoolId],
-    queryFn: () => fetchResources(profile?.schoolId),
+    queryKey: ['resources', profile?.schoolId, role],
+    queryFn: () => fetchResources(profile?.schoolId, role),
   });
 
   const handleUpload = async (e: React.FormEvent) => {
@@ -117,7 +119,7 @@ export function ResourcesPage() {
                     <Input id="resSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="resGrade">Grade (optional)</Label>
+                    <Label htmlFor="resGrade">Batch / Year (optional)</Label>
                     <Input id="resGrade" value={grade} onChange={(e) => setGrade(e.target.value)} />
                   </div>
                 </div>
@@ -128,8 +130,8 @@ export function ResourcesPage() {
                     value={visibility}
                     onChange={(e) => setVisibility(e.target.value as 'global' | 'school')}
                   >
-                    <option value="global">Global (All approved students)</option>
-                    <option value="school">My School only</option>
+                    <option value="global">Global (All universities)</option>
+                    {profile?.schoolId && <option value="school">My University only</option>}
                   </Select>
                 </div>
                 <div className="space-y-1.5">
@@ -184,10 +186,14 @@ export function ResourcesPage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((res) => (
-              <Card key={res.id} className="flex flex-col justify-between">
+              <Card key={res.id} className={`flex flex-col justify-between ${res.pinned ? 'border-primary/50' : ''}`}>
                 <CardHeader>
                   <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">{res.subject}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="secondary">{res.subject}</Badge>
+                      {res.pinned && <Badge>Pinned</Badge>}
+                      {res.moderationStatus === 'removed' && <Badge variant="destructive">Banned</Badge>}
+                    </div>
                     <Badge variant="outline" className="capitalize">
                       {res.visibility}
                     </Badge>
@@ -203,7 +209,7 @@ export function ResourcesPage() {
                     By {res.uploaderName || 'Student'} · {(res.fileSize / 1024).toFixed(0)} KB · {res.downloadCount}{' '}
                     downloads
                   </p>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
                       size="sm"
                       className="flex-1"
@@ -220,6 +226,65 @@ export function ResourcesPage() {
                       <Download className="h-3.5 w-3.5" />
                       Download
                     </Button>
+                    {role === 'super_admin' && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title={res.pinned ? 'Unpin' : 'Pin resource'}
+                          onClick={() =>
+                            void updateResourceAdmin(res.id, { pinned: !res.pinned }).then(() => {
+                              toast.success(res.pinned ? 'Unpinned.' : 'Pinned!');
+                              void qc.invalidateQueries({ queryKey: ['resources'] });
+                            })
+                          }
+                        >
+                          <Pin className={`h-3.5 w-3.5 ${res.pinned ? 'text-primary fill-primary' : ''}`} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Edit title"
+                          onClick={() => {
+                            const nextTitle = window.prompt('Edit resource title:', res.title);
+                            if (!nextTitle?.trim()) return;
+                            void updateResourceAdmin(res.id, { title: nextTitle.trim() }).then(() => {
+                              toast.success('Updated.');
+                              void qc.invalidateQueries({ queryKey: ['resources'] });
+                            });
+                          }}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Ban / Remove"
+                          onClick={() =>
+                            void updateResourceAdmin(res.id, { moderationStatus: 'removed' }).then(() => {
+                              toast.success('Resource banned.');
+                              void qc.invalidateQueries({ queryKey: ['resources'] });
+                            })
+                          }
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Delete resource"
+                          onClick={() => {
+                            if (!window.confirm('Permanently delete this resource?')) return;
+                            void deleteLearningResource(res.id).then(() => {
+                              toast.success('Deleted.');
+                              void qc.invalidateQueries({ queryKey: ['resources'] });
+                            });
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      </>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

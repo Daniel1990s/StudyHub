@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -52,25 +53,35 @@ export function calculateProjectProgress(tasks: Pick<ProjectTask, 'status' | 'du
   return { total, completed, overdue, percentage };
 }
 
-export async function fetchVisibleProjects(schoolId?: string): Promise<Project[]> {
+export async function fetchVisibleProjects(
+  schoolId?: string,
+  uid?: string,
+  role?: string
+): Promise<Project[]> {
   const db = requireDb();
-  const globalSnap = await getDocs(
-    query(collection(db, 'projects'), where('visibility', '==', 'global'), orderBy('createdAt', 'desc'), limit(40))
-  );
-  const map = new Map<string, Project>();
-  for (const d of globalSnap.docs) {
-    map.set(d.id, { id: d.id, ...d.data() } as Project);
+  if (role === 'super_admin') {
+    const allSnap = await getDocs(query(collection(db, 'projects'), orderBy('createdAt', 'desc'), limit(60)));
+    return allSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Project);
   }
+
+  const queries = [
+    getDocs(query(collection(db, 'projects'), where('visibility', '==', 'global'), orderBy('createdAt', 'desc'), limit(40))),
+  ];
   if (schoolId) {
-    const schoolSnap = await getDocs(
-      query(
-        collection(db, 'projects'),
-        where('visibility', '==', 'school'),
-        where('schoolId', '==', schoolId),
-        limit(40)
+    queries.push(
+      getDocs(
+        query(collection(db, 'projects'), where('visibility', '==', 'school'), where('schoolId', '==', schoolId), limit(40))
       )
     );
-    for (const d of schoolSnap.docs) {
+  }
+  if (uid) {
+    queries.push(getDocs(query(collection(db, 'projects'), where('leaderId', '==', uid), limit(30))));
+  }
+
+  const snapshots = await Promise.all(queries);
+  const map = new Map<string, Project>();
+  for (const snap of snapshots) {
+    for (const d of snap.docs) {
       map.set(d.id, { id: d.id, ...d.data() } as Project);
     }
   }
@@ -217,29 +228,49 @@ export async function joinStudyGroup(group: StudyGroup, user: UserProfile) {
 }
 
 // Learning Resources
-export async function fetchResources(schoolId?: string): Promise<LearningResource[]> {
+export async function fetchResources(schoolId?: string, role?: string): Promise<LearningResource[]> {
   const db = requireDb();
-  const globalSnap = await getDocs(
-    query(collection(db, 'resources'), where('visibility', '==', 'global'), orderBy('createdAt', 'desc'), limit(50))
-  );
-  const map = new Map<string, LearningResource>();
-  for (const d of globalSnap.docs) {
-    map.set(d.id, { id: d.id, ...d.data() } as LearningResource);
-  }
-  if (schoolId) {
-    const schoolSnap = await getDocs(
-      query(
-        collection(db, 'resources'),
-        where('visibility', '==', 'school'),
-        where('schoolId', '==', schoolId),
-        limit(50)
-      )
+  let items: LearningResource[] = [];
+  if (role === 'super_admin') {
+    const allSnap = await getDocs(query(collection(db, 'resources'), orderBy('createdAt', 'desc'), limit(80)));
+    items = allSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as LearningResource);
+  } else {
+    const globalSnap = await getDocs(
+      query(collection(db, 'resources'), where('visibility', '==', 'global'), orderBy('createdAt', 'desc'), limit(50))
     );
-    for (const d of schoolSnap.docs) {
+    const map = new Map<string, LearningResource>();
+    for (const d of globalSnap.docs) {
       map.set(d.id, { id: d.id, ...d.data() } as LearningResource);
     }
+    if (schoolId) {
+      const schoolSnap = await getDocs(
+        query(
+          collection(db, 'resources'),
+          where('visibility', '==', 'school'),
+          where('schoolId', '==', schoolId),
+          limit(50)
+        )
+      );
+      for (const d of schoolSnap.docs) {
+        map.set(d.id, { id: d.id, ...d.data() } as LearningResource);
+      }
+    }
+    items = Array.from(map.values()).filter((r) => r.moderationStatus !== 'removed');
   }
-  return Array.from(map.values());
+  return items.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+}
+
+export async function updateResourceAdmin(
+  resourceId: string,
+  updates: { title?: string; description?: string; pinned?: boolean; moderationStatus?: 'active' | 'restricted' | 'removed' }
+) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'resources', resourceId), updates);
+}
+
+export async function deleteLearningResource(resourceId: string) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'resources', resourceId));
 }
 
 export async function uploadLearningResource(params: {

@@ -31,7 +31,7 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
   { label: 'Home', to: '/app', icon: Home },
   { label: 'Explore', to: '/app/explore', icon: Compass },
   { label: 'Global Community', to: '/app/global', icon: Globe2 },
-  { label: 'My School', to: '/app/school', icon: Building2 },
+  { label: 'My University', to: '/app/school', icon: Building2 },
   { label: 'Study Groups', to: '/app/groups', icon: Users },
   { label: 'Projects', to: '/app/projects', icon: FolderKanban },
   { label: 'Resources', to: '/app/resources', icon: BookOpen },
@@ -53,7 +53,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     roles: ['super_admin'],
   },
   {
-    label: 'School Admin',
+    label: 'University Admin',
     to: '/app/admin/school',
     icon: Building2,
     roles: ['school_admin', 'super_admin'],

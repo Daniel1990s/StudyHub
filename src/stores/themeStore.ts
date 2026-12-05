@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 
-export type ThemePreference = 'light' | 'dark' | 'system';
+export type ThemePreference = 'light' | 'dark' | 'midnight' | 'ocean' | 'forest' | 'sunset' | 'system';
+
+const DARK_THEMES = new Set<string>(['dark', 'midnight', 'ocean', 'forest', 'sunset']);
+const ALL_THEMES = ['light', 'dark', 'midnight', 'ocean', 'forest', 'sunset', 'system'] as const;
 
 interface ThemeState {
   preference: ThemePreference;
@@ -21,8 +24,8 @@ function getInitialPreference(): ThemePreference {
   if (typeof window === 'undefined') return 'system';
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') {
-      return stored;
+    if (stored && (ALL_THEMES as readonly string[]).includes(stored)) {
+      return stored as ThemePreference;
     }
   } catch {
     // ignore storage errors
@@ -30,25 +33,27 @@ function getInitialPreference(): ThemePreference {
   return 'system';
 }
 
-function applyThemeClass(resolved: 'light' | 'dark') {
-  if (typeof document === 'undefined') return;
+function applyThemeClass(preference: ThemePreference): 'light' | 'dark' {
+  const resolved = preference === 'system' ? getSystemTheme() : DARK_THEMES.has(preference) ? 'dark' : 'light';
+  if (typeof document === 'undefined') return resolved;
   const root = document.documentElement;
+  root.classList.remove('dark', 'theme-midnight', 'theme-ocean', 'theme-forest', 'theme-sunset');
   if (resolved === 'dark') {
     root.classList.add('dark');
-  } else {
-    root.classList.remove('dark');
   }
+  if (preference !== 'system' && preference !== 'light' && preference !== 'dark') {
+    root.classList.add(`theme-${preference}`);
+  }
+  return resolved;
 }
 
 const initialPref = getInitialPreference();
-const initialResolved = initialPref === 'system' ? getSystemTheme() : initialPref;
-applyThemeClass(initialResolved);
+const initialResolved = applyThemeClass(initialPref);
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
   preference: initialPref,
   resolvedTheme: initialResolved,
   setPreference: (preference) => {
-    const resolved = preference === 'system' ? getSystemTheme() : preference;
     try {
       if (preference === 'system') {
         localStorage.removeItem(STORAGE_KEY);
@@ -58,7 +63,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     } catch {
       // ignore storage errors
     }
-    applyThemeClass(resolved);
+    const resolved = applyThemeClass(preference);
     set({ preference, resolvedTheme: resolved });
   },
   toggleTheme: () => {
@@ -67,8 +72,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   syncSystemTheme: () => {
     if (get().preference === 'system') {
-      const resolved = getSystemTheme();
-      applyThemeClass(resolved);
+      const resolved = applyThemeClass('system');
       set({ resolvedTheme: resolved });
     }
   },

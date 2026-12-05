@@ -67,6 +67,59 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { action, ...payload } = req.body ?? {};
     const { db, auth } = getAdminServices();
 
+    if (action === 'markEmailVerified') {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        throw new ApiError(401, 'Authentication is required.');
+      }
+      const token = header.slice('Bearer '.length).trim();
+      const decoded = await auth.verifyIdToken(token);
+      if (!decoded.email_verified) {
+        throw new ApiError(400, 'Your email is not verified yet.');
+      }
+
+      const uid = decoded.uid;
+      const userRef = db.collection('users').doc(uid);
+      const reqRef = db.collection('registrationRequests').doc(uid);
+      const [userSnap, reqSnap] = await Promise.all([userRef.get(), reqRef.get()]);
+
+      await userRef.set({ emailVerified: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      if (reqSnap.exists) {
+        await reqRef.set({ emailVerified: true }, { merge: true });
+      }
+
+      const userData = userSnap.data() ?? {};
+      const schoolId = userData.schoolId as string | undefined;
+      const fullName = (userData.fullName as string | undefined) || 'A new student';
+
+      // Notify Super Admins and scoped University Admins
+      const [superAdminsSnap, schoolAdminsSnap] = await Promise.all([
+        db.collection('users').where('role', '==', 'super_admin').get(),
+        schoolId
+          ? db.collection('users').where('role', '==', 'school_admin').where('schoolId', '==', schoolId).get()
+          : Promise.resolve(null),
+      ]);
+
+      const adminIds = new Set<string>();
+      superAdminsSnap.docs.forEach((d) => adminIds.add(d.id));
+      schoolAdminsSnap?.docs.forEach((d) => adminIds.add(d.id));
+
+      await Promise.all(
+        Array.from(adminIds).map((adminId) =>
+          createSystemNotification({
+            recipientId: adminId,
+            type: 'new_registration',
+            title: 'New Registration Request',
+            body: `${fullName} verified their email and is waiting for approval.`,
+            targetType: 'admin_approvals',
+            targetId: uid,
+          })
+        )
+      );
+
+      return res.json({ emailVerified: true });
+    }
+
     if (action === 'approveRegistration' || action === 'rejectRegistration') {
       const { uid, note } = reviewSchema.parse(payload);
       const reqRef = db.collection('registrationRequests').doc(uid);
@@ -107,21 +160,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         return res.json({ status: 'approved' });
       } else {
-        await syncClaimsAndUser(uid, 'student', 'rejected', reqData.schoolId);
-        await reqRef.update({
-          status: 'rejected',
-          reviewedBy: caller.uid,
-          reviewedAt: FieldValue.serverTimestamp(),
-          reviewNote: note ?? '',
-        });
-        await createSystemNotification({
-          recipientId: uid,
-          type: 'registration_rejected',
-          title: 'Registration Not Approved',
-          body: note ? `Reason: ${note}` : 'Your registration request was not approved.',
-          targetType: 'pending',
-          targetId: uid,
-        });
+        // Erase rejected user from users & registrationRequests and disable Auth account
+        await auth.updateUser(uid, { disabled: true }).catch(() => null);
+        await db.collection('users').doc(uid).delete();
+        await reqRef.delete();
         await writeAuditLog({
           actorId: caller.uid,
           action: 'REJECT_REGISTRATION',
@@ -129,9 +171,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           targetId: uid,
           scope: caller.role === 'super_admin' ? 'global' : 'school',
           schoolId: reqData.schoolId,
-          metadata: { note: note ?? '' },
+          metadata: { note: note ?? '', erased: true },
         });
-        return res.json({ status: 'rejected' });
+        return res.json({ status: 'rejected', erased: true });
       }
     }
 
@@ -146,20 +188,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(403, 'Insufficient permissions.');
       }
 
-      const nextStatus = action === 'suspendUser' ? 'suspended' : 'approved';
-      await syncClaimsAndUser(uid, target.role as UserRole, nextStatus, target.schoolId);
-      if (action === 'suspendUser') await auth.revokeRefreshTokens(uid);
+      // Erase suspended user from users & registrationRequests and disable Auth account
+      await auth.revokeRefreshTokens(uid).catch(() => null);
+      await auth.updateUser(uid, { disabled: true }).catch(() => null);
+      await db.collection('users').doc(uid).delete();
+      await db.collection('registrationRequests').doc(uid).delete().catch(() => null);
 
       await writeAuditLog({
         actorId: caller.uid,
-        action: action === 'suspendUser' ? 'SUSPEND_USER' : 'REACTIVATE_USER',
+        action: 'SUSPEND_USER',
         targetType: 'user',
         targetId: uid,
         scope: caller.role === 'super_admin' ? 'global' : 'school',
         schoolId: target.schoolId,
-        metadata: reason ? { reason } : undefined,
+        metadata: { ...(reason ? { reason } : {}), erased: true },
       });
-      return res.json({ status: nextStatus });
+      return res.json({ status: 'suspended', erased: true });
     }
 
     if (action === 'assignSchoolAdmin') {

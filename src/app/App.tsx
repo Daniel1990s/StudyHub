@@ -51,6 +51,9 @@ const AnnouncementsPage = lazy(() =>
 );
 const SearchPage = lazy(() => import('@/pages/app/SearchPage').then((m) => ({ default: m.SearchPage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const UserProfileViewPage = lazy(() =>
+  import('@/pages/app/UserProfileViewPage').then((m) => ({ default: m.UserProfileViewPage }))
+);
 const SettingsPage = lazy(() => import('@/pages/app/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const SuperAdminDashboardPage = lazy(() =>
@@ -127,6 +130,7 @@ export function App() {
                 <Route path="/app/announcements" element={<RequireApprovedUser><AnnouncementsPage /></RequireApprovedUser>} />
                 <Route path="/app/search" element={<RequireApprovedUser><SearchPage /></RequireApprovedUser>} />
                 <Route path="/app/profile" element={<RequireApprovedUser><ProfilePage /></RequireApprovedUser>} />
+                <Route path="/app/users/:uid" element={<RequireApprovedUser><UserProfileViewPage /></RequireApprovedUser>} />
                 <Route path="/app/settings" element={<RequireApprovedUser><SettingsPage /></RequireApprovedUser>} />
 
                 {/* Role-Protected Administrative Routes */}

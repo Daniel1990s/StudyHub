@@ -47,7 +47,11 @@ export function SettingsPage() {
             >
               <option value="system">System default</option>
               <option value="light">Light mode</option>
-              <option value="dark">Dark mode</option>
+              <option value="dark">Dark Indigo</option>
+              <option value="midnight">Midnight AMOLED</option>
+              <option value="ocean">Ocean Blue</option>
+              <option value="forest">Academic Forest</option>
+              <option value="sunset">Sunset Amber</option>
             </Select>
           </CardContent>
         </Card>

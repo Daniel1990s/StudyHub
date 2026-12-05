@@ -52,6 +52,8 @@ export interface UserProfile {
   schoolName?: string;
   grade: string;
   department?: string;
+  section?: string;
+  projectGroup?: string;
   bio?: string;
   interests: string[];
   skills: string[];
@@ -100,6 +102,8 @@ export interface RegistrationRequest {
   schoolName?: string;
   grade: string;
   department?: string;
+  section?: string;
+  projectGroup?: string;
   bio?: string;
   interests?: string[];
   status: AccountStatus;
@@ -232,6 +236,8 @@ export interface LearningResource {
   visibility: 'global' | 'school' | 'project' | 'study_group';
   projectId?: string;
   groupId?: string;
+  pinned?: boolean;
+  moderationStatus?: 'active' | 'restricted' | 'removed';
   downloadCount: number;
   createdAt: unknown;
 }
@@ -281,6 +287,7 @@ export interface Meeting {
   description?: string;
   hostId: string;
   hostName?: string;
+  scope?: 'global' | 'school' | 'project' | 'study_group';
   projectId?: string;
   groupId?: string;
   schoolId?: string;

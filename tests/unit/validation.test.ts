@@ -15,7 +15,8 @@ describe('Validation Schemas', () => {
       password: 'Password123',
       confirmPassword: 'Password123',
       schoolId: 'oakridge-high',
-      grade: 'Grade 11',
+      grade: '3rd Year',
+      department: 'Software Engineering',
       acceptTerms: true,
     });
     expect(res.success).toBe(true);
@@ -28,7 +29,8 @@ describe('Validation Schemas', () => {
       password: 'Password123',
       confirmPassword: 'Password999',
       schoolId: 'oakridge-high',
-      grade: 'Grade 11',
+      grade: '3rd Year',
+      department: 'Software Engineering',
       acceptTerms: true,
     });
     expect(res.success).toBe(false);

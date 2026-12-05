@@ -1,0 +1,47 @@
+export const BATCH_YEARS = [
+  '1st Year',
+  '2nd Year',
+  '3rd Year',
+  '4th Year',
+  '5th Year',
+  '6th Year',
+  '7th Year',
+  '8th Year',
+] as const;
+
+export const ETHIOPIAN_DEPARTMENTS = [
+  'Computer Science',
+  'Software Engineering',
+  'Information Systems',
+  'Information Technology',
+  'Electrical & Computer Engineering',
+  'Civil Engineering',
+  'Mechanical Engineering',
+  'Chemical Engineering',
+  'Architecture',
+  'Medicine',
+  'Pharmacy',
+  'Nursing',
+  'Public Health',
+  'Law',
+  'Economics',
+  'Accounting & Finance',
+  'Management',
+  'Biology',
+  'Chemistry',
+  'Physics',
+  'Mathematics',
+  'Statistics',
+  'Agriculture',
+  'Psychology',
+  'Others',
+] as const;
+
+export const ACADEMIC_SECTIONS = [
+  'Section A',
+  'Section B',
+  'Section C',
+  'Section D',
+  'Section E',
+  'Section F',
+] as const;

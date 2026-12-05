@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -278,7 +279,12 @@ export function PostFeedWidget({
                     <Avatar src={post.authorPhotoURL} name={post.authorName} size="md" />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold">{post.authorName || 'Student'}</span>
+                        <Link
+                          to={`/app/users/${post.authorId}`}
+                          className="text-sm font-semibold hover:text-primary hover:underline"
+                        >
+                          {post.authorName || 'Student'}
+                        </Link>
                         <Badge variant="secondary" className="text-[11px] capitalize">
                           {post.type.replace('_', ' ')}
                         </Badge>
@@ -550,18 +556,23 @@ function PostReactionsDialog({ postId, onClose }: { postId: string | null; onClo
         ) : (
           <div className="space-y-2.5 max-h-80 overflow-y-auto">
             {(reactionsQuery.data ?? []).map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-lg border border-border p-2.5">
+              <Link
+                key={r.id}
+                to={`/app/users/${r.userId}`}
+                onClick={onClose}
+                className="flex items-center justify-between rounded-lg border border-border p-2.5 hover:bg-secondary/60 transition-colors"
+              >
                 <div className="flex items-center gap-2.5">
                   <Avatar src={r.userPhotoURL} name={r.userName || r.userId} size="sm" />
                   <div>
-                    <p className="text-sm font-medium">{r.userName || r.userId}</p>
+                    <p className="text-sm font-medium text-primary hover:underline">{r.userName || r.userId}</p>
                     <p className="text-[11px] text-muted-foreground">{formatRelativeTime(r.createdAt)}</p>
                   </div>
                 </div>
                 <span className="text-lg" title={r.reactionType}>
                   {REACTION_EMOJI_MAP[r.reactionType] ?? '👍'}
                 </span>
-              </div>
+              </Link>
             ))}
           </div>
         )}

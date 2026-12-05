@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
-import { MessageSquare, Paperclip, Plus, Send, Trash2, Users } from 'lucide-react';
+import { MessageSquare, Paperclip, Plus, Send, Smile, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -31,7 +31,14 @@ export function MessagesPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
+
+  const CHAT_EMOJIS = [
+    '😀', '😄', '😂', '🥰', '😍', '🤩', '😎', '😌', '🤗', '🤝',
+    '👍', '👏', '🙌', '🔥', '🌟', '💡', '🎉', '💯', '✅', '❤️',
+    '😠', '😤', '😒', '🤨', '😱', '😰', '😢', '😭', '😴', '🙏',
+  ];
   const [groupTitle, setGroupTitle] = useState('');
   const [participantUids, setParticipantUids] = useState('');
 
@@ -263,21 +270,52 @@ export function MessagesPage() {
                 })}
               </div>
 
-              <form onSubmit={handleSend} className="border-t border-border p-3 flex items-center gap-2">
-                <label className="cursor-pointer rounded-lg p-2 text-muted-foreground hover:bg-secondary">
-                  <Paperclip className="h-4 w-4" />
-                  <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-                </label>
-                <Input
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={file ? `Attached: ${file.name}` : 'Type a message...'}
-                  className="flex-1"
-                />
-                <Button type="submit" size="icon" aria-label="Send message" disabled={!text.trim() && !file}>
-                  <Send className="h-4 w-4" />
-                </Button>
-              </form>
+              <div className="relative border-t border-border p-3">
+                {showEmojiPicker && (
+                  <div className="mb-2 flex flex-wrap gap-1 rounded-xl border border-border bg-card p-2.5 shadow-lg">
+                    {CHAT_EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => setText((prev) => `${prev}${emoji}`)}
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-secondary transition-transform hover:scale-110"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form
+                  onSubmit={(e) => {
+                    setShowEmojiPicker(false);
+                    void handleSend(e);
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Insert emoji"
+                    onClick={() => setShowEmojiPicker((prev) => !prev)}
+                  >
+                    <Smile className="h-4 w-4" />
+                  </Button>
+                  <label className="cursor-pointer rounded-lg p-2 text-muted-foreground hover:bg-secondary">
+                    <Paperclip className="h-4 w-4" />
+                    <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                  </label>
+                  <Input
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={file ? `Attached: ${file.name}` : 'Type a message...'}
+                    className="flex-1"
+                  />
+                  <Button type="submit" size="icon" aria-label="Send message" disabled={!text.trim() && !file}>
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </form>
+              </div>
             </>
           )}
         </div>

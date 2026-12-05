@@ -20,9 +20,10 @@ export const registerSchema = z
       .regex(/[a-z]/, 'Include at least one lowercase letter.')
       .regex(/[0-9]/, 'Include at least one number.'),
     confirmPassword: z.string(),
-    schoolId: z.string().min(1, 'Please select your school.'),
-    grade: z.string().trim().min(1, 'Please enter your grade or academic level.').max(40),
-    department: z.string().trim().max(60).optional().or(z.literal('')),
+    schoolId: z.string().min(1, 'Please select your university.'),
+    grade: z.string().trim().min(1, 'Please select your batch / year.').max(40),
+    department: z.string().trim().min(1, 'Please select your department.').max(60),
+    section: z.string().trim().max(40).optional().or(z.literal('')),
     bio: z.string().trim().max(300, 'Introduction must be 300 characters or less.').optional().or(z.literal('')),
     interests: z.string().trim().max(200).optional().or(z.literal('')),
     acceptTerms: z.boolean().refine((val) => val === true, {

@@ -63,7 +63,7 @@ export function SearchPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Global Search</h1>
           <p className="text-sm text-muted-foreground">
-            Search across authorized students, schools, projects, study groups, posts, and resources.
+            Search across authorized students, universities, projects, study groups, posts, and resources.
           </p>
         </div>
 
@@ -125,12 +125,36 @@ export function SearchPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Students ({data.students.length})</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-sm">
+                <CardContent className="space-y-1.5 text-sm">
                   {data.students.map((s) => (
-                    <div key={s.uid} className="flex items-center justify-between">
-                      <span>{s.fullName}</span>
-                      <span className="text-xs text-muted-foreground">{s.schoolName || s.grade}</span>
-                    </div>
+                    <Link
+                      key={s.uid}
+                      to={`/app/users/${s.uid}`}
+                      className="flex items-center justify-between rounded-lg p-2 hover:bg-secondary transition-colors"
+                    >
+                      <span className="font-medium text-primary hover:underline">{s.fullName}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {s.schoolName || s.grade} {s.department ? `· ${s.department}` : ''}
+                      </span>
+                    </Link>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+            {data.schools.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Universities ({data.schools.length})</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1.5 text-sm">
+                  {data.schools.map((sc) => (
+                    <Link
+                      key={sc.id}
+                      to="/app/explore"
+                      className="block rounded-lg p-2 font-medium text-primary hover:bg-secondary hover:underline"
+                    >
+                      {sc.name}
+                    </Link>
                   ))}
                 </CardContent>
               </Card>
@@ -140,9 +164,13 @@ export function SearchPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Projects ({data.projects.length})</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-sm">
+                <CardContent className="space-y-1.5 text-sm">
                   {data.projects.map((p) => (
-                    <Link key={p.id} to={`/app/projects/${p.id}`} className="block font-medium text-primary hover:underline">
+                    <Link
+                      key={p.id}
+                      to={`/app/projects/${p.id}`}
+                      className="block rounded-lg p-2 font-medium text-primary hover:bg-secondary hover:underline"
+                    >
                       {p.title}
                     </Link>
                   ))}
@@ -154,9 +182,15 @@ export function SearchPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Study Groups ({data.groups.length})</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-sm">
+                <CardContent className="space-y-1.5 text-sm">
                   {data.groups.map((g) => (
-                    <div key={g.id}>{g.name}</div>
+                    <Link
+                      key={g.id}
+                      to="/app/groups"
+                      className="block rounded-lg p-2 font-medium text-primary hover:bg-secondary hover:underline"
+                    >
+                      {g.name}
+                    </Link>
                   ))}
                 </CardContent>
               </Card>
@@ -166,11 +200,33 @@ export function SearchPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Resources ({data.resources.length})</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-sm">
+                <CardContent className="space-y-1.5 text-sm">
                   {data.resources.map((r) => (
-                    <div key={r.id}>
+                    <Link
+                      key={r.id}
+                      to="/app/resources"
+                      className="block rounded-lg p-2 font-medium text-primary hover:bg-secondary hover:underline"
+                    >
                       {r.title} <span className="text-xs text-muted-foreground">({r.subject})</span>
-                    </div>
+                    </Link>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+            {data.posts.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Posts ({data.posts.length})</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1.5 text-sm">
+                  {data.posts.map((p) => (
+                    <Link
+                      key={p.id}
+                      to="/app/global"
+                      className="block rounded-lg p-2 truncate text-primary hover:bg-secondary hover:underline"
+                    >
+                      {p.content}
+                    </Link>
                   ))}
                 </CardContent>
               </Card>

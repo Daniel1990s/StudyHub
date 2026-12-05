@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { collection, getCountFromServer, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { collection, getCountFromServer, query, where } from 'firebase/firestore';
 import {
+  BarChart3,
   Bell,
   BookOpen,
   Calendar,
@@ -12,6 +13,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { requireDb } from '@/lib/firebase/config';
@@ -19,11 +21,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PostFeedWidget } from '@/features/posts/PostFeedWidget';
-import { formatDateTime } from '@/lib/utils/dates';
-import type { Announcement, CalendarEvent, StudyGroup } from '@/types';
+import { fetchAnnouncements, fetchCalendarEvents, fetchPolls, voteInPoll } from '@/services/productivityService';
+import { fetchPlatformSettings } from '@/services/adminService';
+import { formatDateTime, toDate } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function DashboardPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const qc = useQueryClient();
+
+  const settingsQuery = useQuery({
+    queryKey: ['platform-settings'],
+    queryFn: fetchPlatformSettings,
+  });
 
   const statsQuery = useQuery({
     queryKey: ['dashboard-stats', profile?.uid],
@@ -52,36 +62,35 @@ export function DashboardPage() {
   });
 
   const announcementsQuery = useQuery({
-    queryKey: ['dashboard-announcements'],
-    queryFn: async () => {
-      const db = requireDb();
-      const snap = await getDocs(
-        query(collection(db, 'announcements'), where('scope', '==', 'global'), orderBy('createdAt', 'desc'), limit(3))
-      );
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Announcement);
-    },
+    queryKey: ['dashboard-announcements', profile?.schoolId],
+    queryFn: () => fetchAnnouncements(profile?.schoolId),
+  });
+
+  const pollsQuery = useQuery({
+    queryKey: ['dashboard-polls', profile?.schoolId],
+    queryFn: () => fetchPolls(profile?.schoolId),
   });
 
   const eventsQuery = useQuery({
-    queryKey: ['dashboard-events', profile?.uid],
+    queryKey: ['dashboard-events', profile?.schoolId, profile?.uid],
     enabled: Boolean(profile?.uid),
-    queryFn: async () => {
-      const db = requireDb();
-      const snap = await getDocs(query(collection(db, 'events'), orderBy('startAt', 'asc'), limit(4)));
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as CalendarEvent);
-    },
-  });
-
-  const groupsQuery = useQuery({
-    queryKey: ['dashboard-groups'],
-    queryFn: async () => {
-      const db = requireDb();
-      const snap = await getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(3)));
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as StudyGroup);
-    },
+    queryFn: () => fetchCalendarEvents(profile?.schoolId, profile?.uid),
   });
 
   const stats = statsQuery.data;
+  const upcomingEvents = (eventsQuery.data ?? [])
+    .filter((ev) => {
+      const d = toDate(ev.startAt);
+      return d ? d.getTime() >= Date.now() - 3_600_000 : false;
+    })
+    .slice(0, 4);
+
+  const soonEvent = upcomingEvents.find((ev) => {
+    const d = toDate(ev.startAt);
+    return d ? d.getTime() - Date.now() <= 24 * 3_600_000 : false;
+  });
+
+  const globalEnabled = settingsQuery.data?.featureFlags?.globalCommunity !== false;
 
   return (
     <AppLayout unreadNotifications={stats?.unreadNotifications ?? 0}>
@@ -94,6 +103,8 @@ export function DashboardPage() {
             <p className="text-sm text-muted-foreground">
               {profile?.schoolName ? `${profile.schoolName} · ` : ''}
               {profile?.grade || 'StudyHub Workspace'}
+              {profile?.department ? ` · ${profile.department}` : ''}
+              {profile?.section ? ` · ${profile.section}` : ''}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -111,6 +122,20 @@ export function DashboardPage() {
             </Button>
           </div>
         </div>
+
+        {soonEvent && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm">
+            <div className="flex items-center gap-2.5">
+              <Calendar className="h-4 w-4 text-primary shrink-0" />
+              <span>
+                <strong>Upcoming Event:</strong> {soonEvent.title} ({formatDateTime(soonEvent.startAt)})
+              </span>
+            </div>
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/app/calendar">View Calendar</Link>
+            </Button>
+          </div>
+        )}
 
         {/* Real Firestore KPIs */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -155,23 +180,34 @@ export function DashboardPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Center Feed */}
           <div className="lg:col-span-2">
-            <PostFeedWidget visibility="global" title="Global Community Activity" />
+            {!globalEnabled && role !== 'super_admin' ? (
+              <Card>
+                <CardContent className="p-6 text-sm text-muted-foreground">
+                  The Global Community feed is currently disabled by the platform administrator.
+                </CardContent>
+              </Card>
+            ) : (
+              <PostFeedWidget visibility="global" title="Global Community Activity" />
+            )}
           </div>
 
-          {/* Right Widgets */}
+          {/* Right Widgets: Announcements, Polls, Upcoming Events */}
           <div className="space-y-5">
             <Card>
-              <CardHeader className="pb-3">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Megaphone className="h-4 w-4 text-primary" />
                   Announcements
                 </CardTitle>
+                <Link to="/app/announcements" className="text-xs text-primary hover:underline">
+                  See all
+                </Link>
               </CardHeader>
               <CardContent className="space-y-3">
                 {(announcementsQuery.data ?? []).length === 0 ? (
                   <p className="text-xs text-muted-foreground">No announcements yet.</p>
                 ) : (
-                  (announcementsQuery.data ?? []).map((a) => (
+                  (announcementsQuery.data ?? []).slice(0, 3).map((a) => (
                     <div key={a.id} className="rounded-lg border border-border p-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-semibold">{a.title}</p>
@@ -187,6 +223,56 @@ export function DashboardPage() {
             </Card>
 
             <Card>
+              <CardHeader className="pb-3 flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <BarChart3 className="h-4 w-4 text-primary" />
+                  Active Polls
+                </CardTitle>
+                <Link to="/app/announcements" className="text-xs text-primary hover:underline">
+                  All polls
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {(pollsQuery.data ?? []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No active polls.</p>
+                ) : (
+                  (pollsQuery.data ?? []).slice(0, 2).map((poll) => (
+                    <div key={poll.id} className="rounded-lg border border-border p-3 space-y-2">
+                      <p className="text-xs font-semibold">{poll.title}</p>
+                      <div className="space-y-1.5">
+                        {poll.options.map((opt) => {
+                          const pct =
+                            poll.totalVotes > 0 ? Math.round(((opt.votesCount ?? 0) / poll.totalVotes) * 100) : 0;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                if (!profile) return;
+                                void voteInPoll(poll.id, profile.uid, [opt.id])
+                                  .then(() => {
+                                    toast.success('Vote recorded!');
+                                    void qc.invalidateQueries({ queryKey: ['dashboard-polls'] });
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                              }}
+                              className="w-full rounded border border-border px-2 py-1 text-left text-[11px] hover:bg-secondary/60"
+                            >
+                              <div className="flex justify-between">
+                                <span>{opt.label}</span>
+                                <span className="text-muted-foreground">{pct}%</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Calendar className="h-4 w-4 text-primary" />
@@ -194,51 +280,30 @@ export function DashboardPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5">
-                {(eventsQuery.data ?? []).length === 0 ? (
+                {upcomingEvents.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No upcoming events scheduled.</p>
                 ) : (
-                  (eventsQuery.data ?? []).map((ev) => (
+                  upcomingEvents.map((ev) => (
                     <div key={ev.id} className="flex items-start justify-between gap-2 text-xs">
                       <span className="font-medium">{ev.title}</span>
                       <span className="text-muted-foreground shrink-0">{formatDateTime(ev.startAt)}</span>
                     </div>
                   ))
                 )}
-                <Button variant="outline" size="sm" className="w-full mt-2" asChild>
-                  <Link to="/app/calendar">Open Calendar</Link>
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Users className="h-4 w-4 text-primary" />
-                  Suggested Study Groups
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2.5">
-                {(groupsQuery.data ?? []).length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No public study groups yet.</p>
-                ) : (
-                  (groupsQuery.data ?? []).map((g) => (
-                    <div key={g.id} className="rounded-lg border border-border p-2.5">
-                      <p className="text-xs font-semibold">{g.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{g.subject}</p>
-                    </div>
-                  ))
-                )}
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/app/calendar">Calendar</Link>
+                  </Button>
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/app/resources">
                       <BookOpen className="h-3.5 w-3.5" />
-                      Resources
+                      Docs
                     </Link>
                   </Button>
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/app/messages">
                       <MessageSquare className="h-3.5 w-3.5" />
-                      Messages
+                      Chat
                     </Link>
                   </Button>
                 </div>

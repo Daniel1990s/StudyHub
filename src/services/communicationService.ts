@@ -183,21 +183,45 @@ export async function markAllNotificationsRead(ids: string[]) {
 }
 
 // Meetings & LiveKit
-export async function fetchMeetings(uid: string): Promise<Meeting[]> {
+export async function fetchMeetings(uid: string, schoolId?: string, role?: string): Promise<Meeting[]> {
   const db = requireDb();
-  const q = query(
-    collection(db, 'meetings'),
-    where('invitedUserIds', 'array-contains', uid),
-    orderBy('scheduledAt', 'desc'),
-    limit(30)
-  );
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Meeting);
+  if (role === 'super_admin') {
+    const allSnap = await getDocs(query(collection(db, 'meetings'), orderBy('scheduledAt', 'desc'), limit(40)));
+    return allSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Meeting);
+  }
+
+  const queries = [
+    getDocs(query(collection(db, 'meetings'), where('invitedUserIds', 'array-contains', uid), orderBy('scheduledAt', 'desc'), limit(30))),
+    getDocs(query(collection(db, 'meetings'), where('scope', '==', 'global'), orderBy('scheduledAt', 'desc'), limit(30))),
+  ];
+  if (schoolId) {
+    queries.push(
+      getDocs(
+        query(
+          collection(db, 'meetings'),
+          where('scope', '==', 'school'),
+          where('schoolId', '==', schoolId),
+          orderBy('scheduledAt', 'desc'),
+          limit(30)
+        )
+      )
+    );
+  }
+
+  const snapshots = await Promise.all(queries);
+  const map = new Map<string, Meeting>();
+  for (const snap of snapshots) {
+    for (const d of snap.docs) {
+      map.set(d.id, { id: d.id, ...d.data() } as Meeting);
+    }
+  }
+  return Array.from(map.values());
 }
 
 export async function callCreateMeeting(data: {
   title: string;
   description?: string;
+  scope?: 'global' | 'school' | 'project' | 'study_group';
   scheduledAt: string;
   duration: number;
   projectId?: string;

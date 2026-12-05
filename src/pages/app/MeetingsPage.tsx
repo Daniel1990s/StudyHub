@@ -6,11 +6,13 @@ import { Loader2, PhoneOff, Plus, Video } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { isAdminRole } from '@/constants/roles';
 import { isLiveKitConfigured } from '@/lib/firebase/config';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -24,11 +26,12 @@ import { formatDateTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function MeetingsPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [scope, setScope] = useState<'global' | 'school'>(role === 'super_admin' ? 'global' : 'school');
   const [scheduledAt, setScheduledAt] = useState('');
   const [duration, setDuration] = useState(45);
   const [creating, setCreating] = useState(false);
@@ -37,8 +40,8 @@ export function MeetingsPage() {
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
 
   const meetingsQuery = useQuery({
-    queryKey: ['meetings', profile?.uid],
-    queryFn: () => fetchMeetings(profile!.uid),
+    queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
+    queryFn: () => fetchMeetings(profile!.uid, profile?.schoolId, role),
     enabled: Boolean(profile?.uid),
   });
 
@@ -50,10 +53,11 @@ export function MeetingsPage() {
       await callCreateMeeting({
         title: title.trim(),
         description: description.trim(),
+        scope: role === 'super_admin' ? scope : 'school',
         scheduledAt,
         duration,
       });
-      toast.success('Meeting scheduled!');
+      toast.success('Meeting scheduled and users notified!');
       setOpen(false);
       setTitle('');
       setDescription('');
@@ -86,59 +90,74 @@ export function MeetingsPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Voice & Video Meetings</h1>
             <p className="text-sm text-muted-foreground">
-              Schedule and join real-time LiveKit study sessions with screen sharing.
+              Join live study sessions and announcements scheduled by Super Admin and University Admins.
             </p>
           </div>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4" />
-                Schedule Meeting
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Schedule Study Meeting</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="mTitle">Meeting Title</Label>
-                  <Input id="mTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="mDesc">Description (optional)</Label>
-                  <Input id="mDesc" value={description} onChange={(e) => setDescription(e.target.value)} />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="mDate">Date & Time</Label>
-                    <Input
-                      id="mDate"
-                      type="datetime-local"
-                      value={scheduledAt}
-                      onChange={(e) => setScheduledAt(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="mDur">Duration (mins)</Label>
-                    <Input
-                      id="mDur"
-                      type="number"
-                      min={10}
-                      max={240}
-                      value={duration}
-                      onChange={(e) => setDuration(Number(e.target.value))}
-                    />
-                  </div>
-                </div>
-                <Button type="submit" className="w-full" disabled={creating}>
-                  {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Create Meeting
+          {isAdminRole(role) && (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4" />
+                  Schedule Meeting
                 </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Schedule Meeting</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleCreate} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mTitle">Meeting Title</Label>
+                    <Input id="mTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                  </div>
+                  {role === 'super_admin' && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="mScope">Audience</Label>
+                      <Select
+                        id="mScope"
+                        value={scope}
+                        onChange={(e) => setScope(e.target.value as 'global' | 'school')}
+                      >
+                        <option value="global">Global (All Universities)</option>
+                        <option value="school">My University only</option>
+                      </Select>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mDesc">Description (optional)</Label>
+                    <Input id="mDesc" value={description} onChange={(e) => setDescription(e.target.value)} />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="mDate">Date & Time</Label>
+                      <Input
+                        id="mDate"
+                        type="datetime-local"
+                        value={scheduledAt}
+                        onChange={(e) => setScheduledAt(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="mDur">Duration (mins)</Label>
+                      <Input
+                        id="mDur"
+                        type="number"
+                        min={10}
+                        max={240}
+                        value={duration}
+                        onChange={(e) => setDuration(Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                  <Button type="submit" className="w-full" disabled={creating}>
+                    {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Create Meeting
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
 
         {!isLiveKitConfigured && (
@@ -184,7 +203,7 @@ export function MeetingsPage() {
           <EmptyState
             icon={Video}
             title="No meetings scheduled"
-            description="Schedule a study session or project sync to collaborate live."
+            description="Meetings scheduled by administrators will appear here."
           />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -192,9 +211,16 @@ export function MeetingsPage() {
               <Card key={m.id}>
                 <CardHeader>
                   <div className="flex items-center justify-between">
-                    <Badge variant={m.status === 'live' ? 'success' : 'secondary'} className="capitalize">
-                      {m.status}
-                    </Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={m.status === 'live' ? 'success' : 'secondary'} className="capitalize">
+                        {m.status}
+                      </Badge>
+                      {m.scope && (
+                        <Badge variant="outline" className="capitalize text-[10px]">
+                          {m.scope}
+                        </Badge>
+                      )}
+                    </div>
                     <span className="text-xs text-muted-foreground">{m.duration} min</span>
                   </div>
                   <CardTitle className="mt-2 text-base">{m.title}</CardTitle>
@@ -207,7 +233,7 @@ export function MeetingsPage() {
                       Join
                     </Button>
                   )}
-                  {m.hostId === profile?.uid && m.status !== 'ended' && (
+                  {(m.hostId === profile?.uid || role === 'super_admin') && m.status !== 'ended' && (
                     <Button
                       size="sm"
                       variant="outline"

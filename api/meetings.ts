@@ -13,6 +13,7 @@ import {
 const createMeetingSchema = z.object({
   title: z.string().trim().min(3).max(100),
   description: z.string().trim().max(500).optional(),
+  scope: z.enum(['global', 'school', 'project', 'study_group']).default('global'),
   projectId: z.string().optional(),
   groupId: z.string().optional(),
   invitedUserIds: z.array(z.string()).max(50).optional(),
@@ -35,24 +36,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { db } = getAdminServices();
 
     if (action === 'createMeeting') {
-      const data = createMeetingSchema.parse(payload);
-      if (caller.role !== 'super_admin') {
-        if (data.projectId) {
-          const m = await db.collection('projects').doc(data.projectId).collection('members').doc(caller.uid).get();
-          if (!m.exists || m.data()?.status !== 'active') {
-            throw new ApiError(403, 'Must be an active project member.');
-          }
-        }
-        if (data.groupId) {
-          const m = await db.collection('studyGroups').doc(data.groupId).collection('members').doc(caller.uid).get();
-          if (!m.exists || m.data()?.status !== 'active') {
-            throw new ApiError(403, 'Must be an active study group member.');
-          }
-        }
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+        throw new ApiError(403, 'Only Super Admin and University Admins can schedule meetings.');
       }
+      const data = createMeetingSchema.parse(payload);
+      const effectiveScope = caller.role === 'super_admin' ? data.scope : data.scope === 'global' ? 'school' : data.scope;
 
       const userSnap = await db.collection('users').doc(caller.uid).get();
-      const hostName = userSnap.data()?.fullName ?? 'Student';
+      const hostName = userSnap.data()?.fullName ?? 'Admin';
       const roomName = `studyhub-${Date.now()}-${caller.uid.slice(0, 6)}`;
 
       const meetingRef = await db.collection('meetings').add({
@@ -60,6 +51,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         description: data.description ?? '',
         hostId: caller.uid,
         hostName,
+        scope: effectiveScope,
         projectId: data.projectId ?? null,
         groupId: data.groupId ?? null,
         schoolId: caller.schoolId ?? null,
@@ -71,16 +63,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      for (const recipientId of data.invitedUserIds ?? []) {
-        if (recipientId !== caller.uid) {
-          await createSystemNotification({
-            recipientId,
+      // Notify invited or scoped users
+      if (effectiveScope === 'global' || effectiveScope === 'school') {
+        const usersQuery =
+          effectiveScope === 'school' && caller.schoolId
+            ? db
+                .collection('users')
+                .where('accountStatus', '==', 'approved')
+                .where('schoolId', '==', caller.schoolId)
+                .limit(300)
+            : db.collection('users').where('accountStatus', '==', 'approved').limit(300);
+
+        const usersSnap = await usersQuery.get();
+        const batch = db.batch();
+        for (const u of usersSnap.docs) {
+          if (u.id === caller.uid) continue;
+          const nRef = db.collection('notifications').doc();
+          batch.set(nRef, {
+            recipientId: u.id,
             type: 'meeting_invitation',
-            title: 'Meeting Invitation',
-            body: `${hostName} invited you to "${data.title}".`,
+            title: 'New Meeting Scheduled',
+            body: `${hostName} scheduled "${data.title}".`,
             targetType: 'meeting',
             targetId: meetingRef.id,
+            read: false,
+            createdAt: FieldValue.serverTimestamp(),
           });
+        }
+        await batch.commit();
+      } else {
+        for (const recipientId of data.invitedUserIds ?? []) {
+          if (recipientId !== caller.uid) {
+            await createSystemNotification({
+              recipientId,
+              type: 'meeting_invitation',
+              title: 'Meeting Invitation',
+              body: `${hostName} invited you to "${data.title}".`,
+              targetType: 'meeting',
+              targetId: meetingRef.id,
+            });
+          }
         }
       }
 
@@ -102,8 +124,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       let authorized =
         caller.role === 'super_admin' ||
+        meeting.scope === 'global' ||
+        (meeting.scope === 'school' && meeting.schoolId && meeting.schoolId === caller.schoolId) ||
         meeting.hostId === caller.uid ||
         (meeting.invitedUserIds ?? []).includes(caller.uid);
+
       if (!authorized && meeting.projectId) {
         const m = await db.collection('projects').doc(meeting.projectId).collection('members').doc(caller.uid).get();
         authorized = m.exists && m.data()?.status === 'active';
@@ -130,7 +155,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         canPublishData: true,
       });
 
-      if (meeting.status === 'scheduled' && meeting.hostId === caller.uid) {
+      if (meeting.status === 'scheduled' && (meeting.hostId === caller.uid || caller.role === 'super_admin')) {
         await meetingSnap.ref.update({ status: 'live' });
       }
 
@@ -143,7 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const snap = await ref.get();
       if (!snap.exists) throw new ApiError(404, 'Meeting not found.');
       if (snap.data()?.hostId !== caller.uid && caller.role !== 'super_admin') {
-        throw new ApiError(403, 'Only the meeting host can end this meeting.');
+        throw new ApiError(403, 'Only the meeting host or Super Admin can end this meeting.');
       }
       await ref.update({ status: 'ended' });
       return res.json({ ok: true });

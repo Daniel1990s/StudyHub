@@ -252,7 +252,7 @@ service cloud.firestore {
     function userAllowedFields() {
       return [
         'uid', 'fullName', 'username', 'email', 'photoURL',
-        'schoolId', 'schoolName', 'grade', 'department', 'bio',
+        'schoolId', 'schoolName', 'grade', 'department', 'section', 'projectGroup', 'bio',
         'interests', 'skills', 'location', 'socialLinks',
         'role', 'accountStatus', 'emailVerified',
         'messagingPrivacy', 'profileVisibility', 'showSchool',
@@ -274,6 +274,8 @@ service cloud.firestore {
         isValidOptionalString('schoolName', 0, 120) &&
         validStringLength('grade', 1, 40) &&
         isValidOptionalString('department', 0, 80) &&
+        isValidOptionalString('section', 0, 40) &&
+        isValidOptionalString('projectGroup', 0, 64) &&
         isValidOptionalString('bio', 0, 500) &&
         isValidOptionalString('location', 0, 100) &&
         isValidOptionalList('interests', 20) &&
@@ -320,6 +322,8 @@ service cloud.firestore {
         isValidOptionalString('schoolName', 0, 120) &&
         isValidOptionalString('grade', 0, 40) &&
         isValidOptionalString('department', 0, 80) &&
+        isValidOptionalString('section', 0, 40) &&
+        isValidOptionalString('projectGroup', 0, 64) &&
         isValidOptionalString('bio', 0, 500) &&
         isValidOptionalString('location', 0, 100) &&
         isValidOptionalList('interests', 20) &&
@@ -345,7 +349,8 @@ service cloud.firestore {
     function isValidRegistrationRequest(uid) {
       return hasOnlyAllowedFields([
           'uid', 'fullName', 'email', 'schoolId', 'schoolName',
-          'grade', 'department', 'bio', 'interests', 'status', 'submittedAt'
+          'grade', 'department', 'section', 'projectGroup', 'bio', 'interests',
+          'emailVerified', 'status', 'submittedAt'
         ]) &&
         hasRequiredFields(['uid', 'fullName', 'email', 'schoolId', 'grade', 'status', 'submittedAt']) &&
         request.resource.data.uid == uid &&
@@ -355,8 +360,11 @@ service cloud.firestore {
         isValidOptionalString('schoolName', 0, 120) &&
         validStringLength('grade', 1, 40) &&
         isValidOptionalString('department', 0, 80) &&
+        isValidOptionalString('section', 0, 40) &&
+        isValidOptionalString('projectGroup', 0, 64) &&
         isValidOptionalString('bio', 0, 500) &&
         isValidOptionalList('interests', 20) &&
+        (!('emailVerified' in request.resource.data) || request.resource.data.emailVerified == false) &&
         request.resource.data.status == 'pending' &&
         request.resource.data.submittedAt is timestamp;
     }
@@ -557,7 +565,7 @@ service cloud.firestore {
           'title', 'description', 'subject', 'schoolId', 'grade', 'topic',
           'fileName', 'storagePath', 'contentType', 'fileSize',
           'uploaderId', 'uploaderName', 'visibility', 'projectId', 'groupId',
-          'downloadCount', 'createdAt'
+          'pinned', 'moderationStatus', 'downloadCount', 'createdAt'
         ]) &&
         hasRequiredFields([
           'title', 'description', 'subject', 'fileName', 'storagePath',
@@ -580,6 +588,8 @@ service cloud.firestore {
         request.resource.data.visibility in ['global', 'school', 'project', 'study_group'] &&
         isValidOptionalString('projectId', 0, 64) &&
         isValidOptionalString('groupId', 0, 64) &&
+        isValidOptionalBool('pinned') &&
+        (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['active', 'hidden', 'banned']) &&
         request.resource.data.downloadCount is int &&
         request.resource.data.downloadCount >= 0 &&
         request.resource.data.createdAt is timestamp;
@@ -915,6 +925,7 @@ service cloud.firestore {
       );
 
       allow create: if isApprovedAndVerified() &&
+        (isSuperAdmin() || hasRole('school_admin')) &&
         request.resource.data.ownerId == request.auth.uid &&
         isValidStudyGroup();
 
@@ -1072,6 +1083,8 @@ service cloud.firestore {
       allow read: if isSuperAdmin() || (
         isApproved() && (
           resource.data.hostId == request.auth.uid ||
+          ('scope' in resource.data && resource.data.scope == 'global') ||
+          ('scope' in resource.data && resource.data.scope == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId()) ||
           ('invitedUserIds' in resource.data && resource.data.invitedUserIds is list && request.auth.uid in resource.data.invitedUserIds) ||
           ('projectId' in resource.data && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
           ('groupId' in resource.data && resource.data.groupId is string && isGroupMember(resource.data.groupId))

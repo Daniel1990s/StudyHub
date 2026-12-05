@@ -12,7 +12,7 @@ import {
   startOfWeek,
   subMonths,
 } from 'date-fns';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -23,7 +23,12 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { createCalendarEvent, fetchCalendarEvents } from '@/services/productivityService';
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  fetchCalendarEvents,
+  updateCalendarEvent,
+} from '@/services/productivityService';
 import { formatDateTime, toDate } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { CalendarEvent } from '@/types';
@@ -36,6 +41,7 @@ export function CalendarPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [open, setOpen] = useState(false);
 
+  const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [title, setTitle] = useState('');
   const [eventType, setEventType] = useState<CalendarEvent['eventType']>('personal_reminder');
   const [startAt, setStartAt] = useState('');
@@ -56,26 +62,71 @@ export function CalendarPage() {
     return eachDayOfInterval({ start, end });
   }, [currentDate]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const toDateTimeLocal = (value: CalendarEvent['startAt']) => {
+    const d = toDate(value);
+    if (!d) return '';
+    return format(d, "yyyy-MM-dd'T'HH:mm");
+  };
+
+  const openCreate = () => {
+    setEditingEvent(null);
+    setTitle('');
+    setEventType('personal_reminder');
+    setStartAt('');
+    setOpen(true);
+  };
+
+  const openEdit = (ev: CalendarEvent) => {
+    setEditingEvent(ev);
+    setTitle(ev.title);
+    setEventType(ev.eventType);
+    setStartAt(toDateTimeLocal(ev.startAt));
+    setOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !title.trim() || !startAt) return;
     try {
-      await createCalendarEvent({
-        title: title.trim(),
-        eventType,
-        startAt,
-        scope: eventType === 'school_event' ? 'school' : eventType === 'global_event' ? 'global' : 'personal',
-        schoolId: profile.schoolId,
-        createdBy: profile.uid,
-      });
-      toast.success('Event added to calendar.');
+      if (editingEvent) {
+        await updateCalendarEvent(editingEvent.id, {
+          title: title.trim(),
+          eventType,
+          startAt,
+        });
+        toast.success('Event updated.');
+      } else {
+        await createCalendarEvent({
+          title: title.trim(),
+          eventType,
+          startAt,
+          scope: eventType === 'school_event' ? 'school' : eventType === 'global_event' ? 'global' : 'personal',
+          schoolId: profile.schoolId,
+          createdBy: profile.uid,
+        });
+        toast.success('Event added to calendar.');
+      }
       setOpen(false);
+      setEditingEvent(null);
       setTitle('');
       void qc.invalidateQueries({ queryKey: ['calendar-events'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
   };
+
+  const handleDelete = async (eventId: string) => {
+    try {
+      await deleteCalendarEvent(eventId);
+      toast.success('Event deleted.');
+      void qc.invalidateQueries({ queryKey: ['calendar-events'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const canManageEvent = (ev: CalendarEvent) =>
+    ev.createdBy === profile?.uid || profile?.role === 'super_admin' || profile?.role === 'school_admin';
 
   return (
     <AppLayout>
@@ -84,21 +135,21 @@ export function CalendarPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Calendar & Deadlines</h1>
             <p className="text-sm text-muted-foreground">
-              Track project deadlines, study meetings, school events, and personal reminders.
+              Track project deadlines, study meetings, university events, and personal reminders.
             </p>
           </div>
-          <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setEditingEvent(null); }}>
             <DialogTrigger asChild>
-              <Button>
+              <Button onClick={openCreate}>
                 <Plus className="h-4 w-4" />
                 Add Event
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>New Calendar Event</DialogTitle>
+                <DialogTitle>{editingEvent ? 'Edit Calendar Event' : 'New Calendar Event'}</DialogTitle>
               </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
+              <form onSubmit={handleSave} className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="evTitle">Title</Label>
                   <Input id="evTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
@@ -113,7 +164,7 @@ export function CalendarPage() {
                     <option value="personal_reminder">Personal Reminder</option>
                     <option value="project_deadline">Project Deadline</option>
                     <option value="meeting">Study Meeting</option>
-                    <option value="school_event">School Event</option>
+                    <option value="school_event">University Event</option>
                   </Select>
                 </div>
                 <div className="space-y-1.5">
@@ -127,7 +178,7 @@ export function CalendarPage() {
                   />
                 </div>
                 <Button type="submit" className="w-full">
-                  Save Event
+                  {editingEvent ? 'Update Event' : 'Save Event'}
                 </Button>
               </form>
             </DialogContent>
@@ -153,7 +204,7 @@ export function CalendarPage() {
               <option value="personal_reminder">Personal Reminders</option>
               <option value="project_deadline">Project Deadlines</option>
               <option value="meeting">Meetings</option>
-              <option value="school_event">School Events</option>
+              <option value="school_event">University Events</option>
             </Select>
             {(['month', 'week', 'day', 'upcoming'] as const).map((v) => (
               <Button key={v} size="sm" variant={view === v ? 'default' : 'outline'} onClick={() => setView(v)}>
@@ -187,9 +238,17 @@ export function CalendarPage() {
                       <div className="font-medium">{format(day, 'd')}</div>
                       <div className="mt-1 space-y-1">
                         {dayEvents.slice(0, 2).map((ev) => (
-                          <div key={ev.id} className="truncate rounded bg-primary/15 px-1 py-0.5 text-[10px] text-primary">
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={() => canManageEvent(ev) && openEdit(ev)}
+                            className={`block w-full text-left truncate rounded bg-primary/15 px-1 py-0.5 text-[10px] text-primary ${
+                              canManageEvent(ev) ? 'hover:bg-primary/25 cursor-pointer' : 'cursor-default'
+                            }`}
+                            title={canManageEvent(ev) ? 'Click to edit event' : ev.title}
+                          >
                             {ev.title}
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -211,14 +270,38 @@ export function CalendarPage() {
                 <p className="text-sm text-muted-foreground">No events match the selected filter.</p>
               ) : (
                 filteredEvents.map((ev) => (
-                  <div key={ev.id} className="flex items-center justify-between rounded-lg border border-border p-3">
+                  <div key={ev.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
                     <div>
                       <p className="font-medium text-sm">{ev.title}</p>
                       <p className="text-xs text-muted-foreground">{formatDateTime(ev.startAt)}</p>
                     </div>
-                    <Badge variant="outline" className="capitalize">
-                      {ev.eventType.replace('_', ' ')}
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="capitalize">
+                        {ev.eventType.replace('_', ' ')}
+                      </Badge>
+                      {canManageEvent(ev) && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => openEdit(ev)}
+                            aria-label="Edit event"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive"
+                            onClick={() => void handleDelete(ev.id)}
+                            aria-label="Delete event"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
