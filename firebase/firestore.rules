@@ -103,7 +103,9 @@ service cloud.firestore {
     }
 
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -121,7 +123,7 @@ service cloud.firestore {
 
     function isApproved() {
       return isSignedIn() && (
-        request.auth.token.accountStatus == 'approved' ||
+        ('accountStatus' in request.auth.token && request.auth.token.accountStatus == 'approved') ||
         (userDocExists() && getUserData().accountStatus == 'approved')
       );
     }
@@ -132,7 +134,7 @@ service cloud.firestore {
 
     function hasRole(role) {
       return isSignedIn() && (
-        request.auth.token.role == role ||
+        ('role' in request.auth.token && request.auth.token.role == role) ||
         (userDocExists() && getUserData().role == role)
       );
     }
@@ -368,16 +370,17 @@ service cloud.firestore {
     }
 
     function canReadPost(postData) {
-      return isApprovedAndVerified() && (
-        postData.moderationStatus == 'active' ||
-        postData.authorId == request.auth.uid ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(postData.schoolId)
-      ) && (
-        postData.visibility == 'global' ||
-        (postData.visibility == 'school' && (postData.schoolId == userSchoolId() || isSuperAdmin())) ||
-        (postData.visibility == 'project' && postData.projectId is string && (isProjectMember(postData.projectId) || isSuperAdmin())) ||
-        (postData.visibility == 'study_group' && postData.groupId is string && (isGroupMember(postData.groupId) || isSuperAdmin()))
+      return isSuperAdmin() || (
+        isApprovedAndVerified() && (
+          postData.moderationStatus == 'active' ||
+          postData.authorId == request.auth.uid ||
+          ('schoolId' in postData && isSchoolAdminFor(postData.schoolId))
+        ) && (
+          postData.visibility == 'global' ||
+          (postData.visibility == 'school' && 'schoolId' in postData && postData.schoolId == userSchoolId()) ||
+          (postData.visibility == 'project' && 'projectId' in postData && postData.projectId is string && isProjectMember(postData.projectId)) ||
+          (postData.visibility == 'study_group' && 'groupId' in postData && postData.groupId is string && isGroupMember(postData.groupId))
+        )
       );
     }
 
@@ -674,10 +677,10 @@ service cloud.firestore {
 
     // 1. Users
     match /users/{uid} {
-      allow read: if isOwner(uid) ||
+      allow read: if isSuperAdmin() ||
+        isOwner(uid) ||
         (isApproved() && resource.data.accountStatus == 'approved') ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId);
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
 
       allow create: if isOwner(uid) && isValidUserCreate(uid);
 
@@ -688,8 +691,8 @@ service cloud.firestore {
 
     // 2. Schools (active schools publicly readable for registration dropdown; writes via Cloud Functions only)
     match /schools/{schoolId} {
-      allow read: if resource.data.status == 'active' ||
-        isSuperAdmin() ||
+      allow read: if isSuperAdmin() ||
+        resource.data.status == 'active' ||
         isSchoolAdminFor(schoolId);
 
       allow create, update, delete: if false;
@@ -697,9 +700,9 @@ service cloud.firestore {
 
     // 3. Registration Requests
     match /registrationRequests/{uid} {
-      allow read: if isOwner(uid) ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId);
+      allow read: if isSuperAdmin() ||
+        isOwner(uid) ||
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
 
       allow create: if isOwner(uid) && isValidRegistrationRequest(uid);
 
@@ -708,7 +711,7 @@ service cloud.firestore {
 
     // 4. Posts & Subcollections (Comments, Reactions)
     match /posts/{postId} {
-      allow read: if canReadPost(resource.data);
+      allow read: if isSuperAdmin() || canReadPost(resource.data);
 
       allow create: if isApprovedAndVerified() &&
         request.resource.data.authorId == request.auth.uid &&
@@ -726,7 +729,7 @@ service cloud.firestore {
       allow delete: if isApprovedAndVerified() && (
         resource.data.authorId == request.auth.uid ||
         isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId)
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
       );
 
       match /comments/{commentId} {
@@ -770,12 +773,13 @@ service cloud.firestore {
 
     // 5. Projects & Subcollections (Members, Tasks)
     match /projects/{projectId} {
-      allow read: if isApproved() && (
-        resource.data.visibility == 'global' ||
-        (resource.data.visibility == 'school' && (resource.data.schoolId == userSchoolId() || isSuperAdmin())) ||
-        (resource.data.visibility == 'private' && (isProjectMember(projectId) || isProjectLeader(projectId) || isSuperAdmin())) ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId)
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.visibility == 'global' ||
+          (resource.data.visibility == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId()) ||
+          (resource.data.visibility == 'private' && (isProjectMember(projectId) || isProjectLeader(projectId))) ||
+          ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
@@ -846,12 +850,13 @@ service cloud.firestore {
 
     // 6. Study Groups & Members
     match /studyGroups/{groupId} {
-      allow read: if isApproved() && (
-        resource.data.visibility == 'public' ||
-        isGroupMember(groupId) ||
-        isGroupOwner(groupId) ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId)
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.visibility == 'public' ||
+          isGroupMember(groupId) ||
+          isGroupOwner(groupId) ||
+          ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
@@ -914,14 +919,15 @@ service cloud.firestore {
 
     // 7. Learning Resources
     match /resources/{resourceId} {
-      allow read: if isApproved() && (
-        resource.data.visibility == 'global' ||
-        (resource.data.visibility == 'school' && (resource.data.schoolId == userSchoolId() || isSuperAdmin())) ||
-        (resource.data.visibility == 'project' && resource.data.projectId is string && (isProjectMember(resource.data.projectId) || isSuperAdmin())) ||
-        (resource.data.visibility == 'study_group' && resource.data.groupId is string && (isGroupMember(resource.data.groupId) || isSuperAdmin())) ||
-        resource.data.uploaderId == request.auth.uid ||
-        isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId)
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.visibility == 'global' ||
+          (resource.data.visibility == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId()) ||
+          (resource.data.visibility == 'project' && 'projectId' in resource.data && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+          (resource.data.visibility == 'study_group' && 'groupId' in resource.data && resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
+          resource.data.uploaderId == request.auth.uid ||
+          ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
@@ -942,7 +948,7 @@ service cloud.firestore {
       allow delete: if isApprovedAndVerified() && (
         resource.data.uploaderId == request.auth.uid ||
         isSuperAdmin() ||
-        isSchoolAdminFor(resource.data.schoolId)
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
       );
     }
 
@@ -1004,12 +1010,13 @@ service cloud.firestore {
 
     // 10. Meetings (Creation & token generation via Cloud Functions only)
     match /meetings/{meetingId} {
-      allow read: if isApproved() && (
-        resource.data.hostId == request.auth.uid ||
-        (resource.data.invitedUserIds is list && request.auth.uid in resource.data.invitedUserIds) ||
-        (resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
-        (resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
-        isSuperAdmin()
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.hostId == request.auth.uid ||
+          ('invitedUserIds' in resource.data && resource.data.invitedUserIds is list && request.auth.uid in resource.data.invitedUserIds) ||
+          ('projectId' in resource.data && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+          ('groupId' in resource.data && resource.data.groupId is string && isGroupMember(resource.data.groupId))
+        )
       );
 
       allow create, update, delete: if false;
@@ -1017,19 +1024,20 @@ service cloud.firestore {
 
     // 11. Announcements
     match /announcements/{announcementId} {
-      allow read: if isApproved() && (
-        resource.data.scope == 'global' ||
-        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
-        (resource.data.scope == 'project' && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
-        (resource.data.scope == 'study_group' && resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
-        isSuperAdmin()
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.scope == 'global' ||
+          (resource.data.scope == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId()) ||
+          (resource.data.scope == 'project' && 'projectId' in resource.data && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+          (resource.data.scope == 'study_group' && 'groupId' in resource.data && resource.data.groupId is string && isGroupMember(resource.data.groupId))
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
         request.resource.data.authorId == request.auth.uid &&
         isValidAnnouncement() && (
           isSuperAdmin() ||
-          (request.resource.data.scope == 'school' && isSchoolAdminFor(request.resource.data.schoolId))
+          (request.resource.data.scope == 'school' && 'schoolId' in request.resource.data && isSchoolAdminFor(request.resource.data.schoolId))
         );
 
       allow update: if isApprovedAndVerified() &&
@@ -1037,6 +1045,7 @@ service cloud.firestore {
         isValidAnnouncement() && (
           isSuperAdmin() ||
           (resource.data.scope == 'school' &&
+           'schoolId' in resource.data &&
            isSchoolAdminFor(resource.data.schoolId) &&
            request.resource.data.scope == 'school' &&
            request.resource.data.schoolId == resource.data.schoolId)
@@ -1044,16 +1053,17 @@ service cloud.firestore {
 
       allow delete: if isApprovedAndVerified() && (
         isSuperAdmin() ||
-        (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId))
+        (resource.data.scope == 'school' && 'schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
       );
     }
 
     // 12. Polls & Votes
     match /polls/{pollId} {
-      allow read: if isApproved() && (
-        resource.data.scope == 'global' ||
-        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
-        isSuperAdmin()
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.scope == 'global' ||
+          (resource.data.scope == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId())
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
@@ -1062,7 +1072,7 @@ service cloud.firestore {
         isValidPoll();
 
       allow update: if isApprovedAndVerified() && (
-        ((resource.data.authorId == request.auth.uid || isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId)) &&
+        ((resource.data.authorId == request.auth.uid || isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))) &&
          areImmutableFieldsUnchanged(['authorId', 'createdAt', 'totalVotes', 'options']) &&
          isValidPoll()) ||
         (resource.data.closed != true &&
@@ -1095,20 +1105,21 @@ service cloud.firestore {
 
     // 13. Events
     match /events/{eventId} {
-      allow read: if isApproved() && (
-        resource.data.scope == 'global' ||
-        (resource.data.scope == 'school' && resource.data.schoolId == userSchoolId()) ||
-        (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid) ||
-        (resource.data.scope == 'project' && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
-        (resource.data.scope == 'study_group' && resource.data.groupId is string && isGroupMember(resource.data.groupId)) ||
-        isSuperAdmin()
+      allow read: if isSuperAdmin() || (
+        isApproved() && (
+          resource.data.scope == 'global' ||
+          (resource.data.scope == 'school' && 'schoolId' in resource.data && resource.data.schoolId == userSchoolId()) ||
+          (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid) ||
+          (resource.data.scope == 'project' && 'projectId' in resource.data && resource.data.projectId is string && isProjectMember(resource.data.projectId)) ||
+          (resource.data.scope == 'study_group' && 'groupId' in resource.data && resource.data.groupId is string && isGroupMember(resource.data.groupId))
+        )
       );
 
       allow create: if isApprovedAndVerified() &&
         request.resource.data.createdBy == request.auth.uid &&
         isValidEvent() && (
           request.resource.data.scope == 'personal' ||
-          (request.resource.data.scope == 'school' && isSchoolAdminFor(request.resource.data.schoolId)) ||
+          (request.resource.data.scope == 'school' && 'schoolId' in request.resource.data && isSchoolAdminFor(request.resource.data.schoolId)) ||
           isSuperAdmin()
         );
 
@@ -1116,20 +1127,20 @@ service cloud.firestore {
         areImmutableFieldsUnchanged(['createdBy', 'createdAt']) &&
         isValidEvent() && (
           (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid && request.resource.data.scope == 'personal') ||
-          (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId) && request.resource.data.scope == 'school' && request.resource.data.schoolId == resource.data.schoolId) ||
+          (resource.data.scope == 'school' && 'schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId) && request.resource.data.scope == 'school' && request.resource.data.schoolId == resource.data.schoolId) ||
           isSuperAdmin()
         );
 
       allow delete: if isApprovedAndVerified() && (
         (resource.data.scope == 'personal' && resource.data.createdBy == request.auth.uid) ||
-        (resource.data.scope == 'school' && isSchoolAdminFor(resource.data.schoolId)) ||
+        (resource.data.scope == 'school' && 'schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId)) ||
         isSuperAdmin()
       );
     }
 
     // 14. Reports
     match /reports/{reportId} {
-      allow read: if isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId);
+      allow read: if isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
 
       allow create: if isApprovedAndVerified() && isValidReport();
 
@@ -1138,7 +1149,7 @@ service cloud.firestore {
 
     // 15. Audit Logs (Immutable to all clients)
     match /auditLogs/{logId} {
-      allow read: if isSuperAdmin() || isSchoolAdminFor(resource.data.schoolId);
+      allow read: if isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
 
       allow create, update, delete: if false;
     }
