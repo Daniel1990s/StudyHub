@@ -9,7 +9,7 @@ import {
   requireApprovedCaller,
   requireSuperAdmin,
   writeAuditLog,
-} from './_lib/firebaseAdmin.js';
+} from './_lib/firebaseAdmin';
 
 const schoolInputSchema = z.object({
   name: z.string().trim().min(3).max(120),

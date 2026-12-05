@@ -2,6 +2,9 @@
   "name": "studyhub",
   "private": true,
   "version": "1.0.0",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -29,7 +32,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "firebase": "^11.3.0",
-    "firebase-admin": "^14.5.1",
+    "firebase-admin": "^13.1.0",
     "livekit-client": "^2.9.0",
     "livekit-server-sdk": "^2.20.1",
     "lucide-react": "^0.475.0",

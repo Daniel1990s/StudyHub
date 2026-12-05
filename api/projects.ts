@@ -8,7 +8,7 @@ import {
   handleApiError,
   requireApprovedCaller,
   writeAuditLog,
-} from './_lib/firebaseAdmin.js';
+} from './_lib/firebaseAdmin';
 
 const createProjectSchema = z.object({
   title: z.string().trim().min(3).max(100),

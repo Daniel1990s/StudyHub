@@ -6,7 +6,7 @@ import {
   getAdminServices,
   handleApiError,
   requireApprovedCaller,
-} from './_lib/firebaseAdmin.js';
+} from './_lib/firebaseAdmin';
 
 const notifySchema = z.object({
   conversationId: z.string().min(1),

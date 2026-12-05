@@ -11,7 +11,7 @@ import {
   requireSuperAdmin,
   writeAuditLog,
   type UserRole,
-} from './_lib/firebaseAdmin.js';
+} from './_lib/firebaseAdmin';
 
 const reviewSchema = z.object({
   uid: z.string().min(1),

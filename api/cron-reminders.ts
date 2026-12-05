@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createSystemNotification, getAdminServices, handleApiError } from './_lib/firebaseAdmin.js';
+import { createSystemNotification, getAdminServices, handleApiError } from './_lib/firebaseAdmin';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
