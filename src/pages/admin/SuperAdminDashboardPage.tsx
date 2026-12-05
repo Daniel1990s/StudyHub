@@ -68,7 +68,11 @@ export function SuperAdminDashboardPage() {
   const [creatingSchool, setCreatingSchool] = useState(false);
 
   const statsQuery = useQuery({ queryKey: ['admin-stats'], queryFn: () => fetchPlatformOverviewStats() });
-  const requestsQuery = useQuery({ queryKey: ['admin-requests'], queryFn: () => fetchRegistrationRequests() });
+  const requestsQuery = useQuery({
+    queryKey: ['admin-requests'],
+    queryFn: () => fetchRegistrationRequests(),
+    refetchInterval: 15_000,
+  });
   const usersQuery = useQuery({ queryKey: ['admin-users'], queryFn: () => fetchAdminUsers() });
   const schoolsQuery = useQuery({ queryKey: ['admin-schools'], queryFn: fetchAllSchools });
   const reportsQuery = useQuery({ queryKey: ['admin-reports'], queryFn: () => fetchReports() });
@@ -312,10 +316,22 @@ export function SuperAdminDashboardPage() {
                   </Button>
                 ))}
               </div>
-              <Button size="sm" variant="destructive" onClick={() => void handleErasePending()}>
-                <UserX className="h-4 w-4" />
-                Erase All Pending
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void requestsQuery.refetch();
+                    void statsQuery.refetch();
+                  }}
+                >
+                  Refresh
+                </Button>
+                <Button size="sm" variant="destructive" onClick={() => void handleErasePending()}>
+                  <UserX className="h-4 w-4" />
+                  Erase All Pending
+                </Button>
+              </div>
             </div>
             {(requestsQuery.data ?? []).filter((r) => approvalFilter === 'all' || r.status === approvalFilter).length === 0 ? (
               <EmptyState

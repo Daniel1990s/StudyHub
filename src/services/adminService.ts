@@ -127,7 +127,8 @@ export async function fetchRegistrationRequests(schoolId?: string): Promise<Regi
       ...(schoolId ? { schoolId } : {}),
     });
     return res.requests ?? [];
-  } catch {
+  } catch (err) {
+    console.error('listRegistrationRequests failed, falling back to Firestore:', err);
     const db = requireDb();
     const q = schoolId
       ? query(collection(db, 'registrationRequests'), where('schoolId', '==', schoolId), limit(150))
