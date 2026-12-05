@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -24,9 +24,23 @@ export function ProfilePage() {
   const [skillsText, setSkillsText] = useState((profile?.skills ?? []).join(', '));
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (!profile) return;
+    setFullName(profile.fullName ?? '');
+    setGrade(profile.grade ?? '');
+    setBio(profile.bio ?? '');
+    setLocation(profile.location ?? '');
+    setInterestsText((profile.interests ?? []).join(', '));
+    setSkillsText((profile.skills ?? []).join(', '));
+  }, [profile]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    if (!fullName.trim()) {
+      toast.error('Full name cannot be empty.');
+      return;
+    }
     setSaving(true);
     try {
       await updateMyProfile(profile.uid, {
