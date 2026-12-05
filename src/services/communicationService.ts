@@ -215,10 +215,11 @@ export async function fetchMeetings(uid: string, schoolId?: string, role?: strin
     );
   }
 
-  const snapshots = await Promise.all(queries);
+  const snapshots = await Promise.allSettled(queries);
   const map = new Map<string, Meeting>();
-  for (const snap of snapshots) {
-    for (const d of snap.docs) {
+  for (const result of snapshots) {
+    if (result.status !== 'fulfilled') continue;
+    for (const d of result.value.docs) {
       map.set(d.id, { id: d.id, ...d.data() } as Meeting);
     }
   }

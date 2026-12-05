@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LiveKitRoom, VideoConference } from '@livekit/components-react';
 import '@livekit/components-styles';
@@ -32,6 +32,14 @@ export function MeetingsPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [scope, setScope] = useState<'global' | 'school'>(role === 'super_admin' ? 'global' : 'school');
+
+  useEffect(() => {
+    if (role === 'super_admin') {
+      setScope('global');
+    } else {
+      setScope('school');
+    }
+  }, [role]);
   const [scheduledAt, setScheduledAt] = useState('');
   const [duration, setDuration] = useState(45);
   const [creating, setCreating] = useState(false);

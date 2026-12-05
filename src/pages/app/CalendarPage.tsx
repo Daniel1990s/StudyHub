@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addMonths,
@@ -16,6 +16,7 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Pencil, Plus, Tras
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { isAdminRole } from '@/constants/roles';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,7 +35,7 @@ import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { CalendarEvent } from '@/types';
 
 export function CalendarPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [view, setView] = useState<'month' | 'week' | 'day' | 'upcoming'>('month');
@@ -44,7 +45,21 @@ export function CalendarPage() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [title, setTitle] = useState('');
   const [eventType, setEventType] = useState<CalendarEvent['eventType']>('personal_reminder');
+  const [eventScope, setEventScope] = useState<'personal' | 'school' | 'global'>('personal');
   const [startAt, setStartAt] = useState('');
+
+  useEffect(() => {
+    if (editingEvent) return;
+    if (eventType === 'global_event') {
+      setEventScope('global');
+    } else if (eventType === 'school_event') {
+      setEventScope('school');
+    } else if (eventType === 'meeting') {
+      setEventScope(role === 'super_admin' ? 'global' : role === 'school_admin' ? 'school' : 'personal');
+    } else {
+      setEventScope('personal');
+    }
+  }, [eventType, role, editingEvent]);
 
   const eventsQuery = useQuery({
     queryKey: ['calendar-events', profile?.schoolId, profile?.uid],
@@ -72,6 +87,7 @@ export function CalendarPage() {
     setEditingEvent(null);
     setTitle('');
     setEventType('personal_reminder');
+    setEventScope('personal');
     setStartAt('');
     setOpen(true);
   };
@@ -80,6 +96,7 @@ export function CalendarPage() {
     setEditingEvent(ev);
     setTitle(ev.title);
     setEventType(ev.eventType);
+    setEventScope(ev.scope === 'global' || ev.scope === 'school' ? ev.scope : 'personal');
     setStartAt(toDateTimeLocal(ev.startAt));
     setOpen(true);
   };
@@ -96,11 +113,19 @@ export function CalendarPage() {
         });
         toast.success('Event updated.');
       } else {
+        const resolvedScope =
+          role === 'super_admin'
+            ? eventScope
+            : role === 'school_admin'
+              ? eventScope === 'global'
+                ? 'school'
+                : eventScope
+              : 'personal';
         await createCalendarEvent({
           title: title.trim(),
           eventType,
           startAt,
-          scope: eventType === 'school_event' ? 'school' : eventType === 'global_event' ? 'global' : 'personal',
+          scope: resolvedScope,
           schoolId: profile.schoolId,
           createdBy: profile.uid,
         });
@@ -165,8 +190,23 @@ export function CalendarPage() {
                     <option value="project_deadline">Project Deadline</option>
                     <option value="meeting">Study Meeting</option>
                     <option value="school_event">University Event</option>
+                    {role === 'super_admin' && <option value="global_event">Global Event</option>}
                   </Select>
                 </div>
+                {!editingEvent && isAdminRole(role) && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="evScope">Visible To</Label>
+                    <Select
+                      id="evScope"
+                      value={eventScope}
+                      onChange={(e) => setEventScope(e.target.value as 'personal' | 'school' | 'global')}
+                    >
+                      {role === 'super_admin' && <option value="global">All Users (Global)</option>}
+                      {profile?.schoolId && <option value="school">My University</option>}
+                      <option value="personal">Only Me (Personal)</option>
+                    </Select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="evStart">Date & Time</Label>
                   <Input

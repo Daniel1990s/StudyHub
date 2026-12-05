@@ -63,6 +63,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         createdAt: FieldValue.serverTimestamp(),
       });
 
+      // Also create a calendar event for global/school meetings so it appears on Calendar & Home
+      if (effectiveScope === 'global' || effectiveScope === 'school') {
+        await db.collection('events').add({
+          title: data.title,
+          description: data.description ?? '',
+          eventType: 'meeting',
+          startAt: new Date(data.scheduledAt),
+          endAt: null,
+          scope: effectiveScope,
+          schoolId: caller.schoolId ?? null,
+          createdBy: caller.uid,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
+
       // Notify invited or scoped users
       if (effectiveScope === 'global' || effectiveScope === 'school') {
         const usersQuery =
