@@ -150,14 +150,15 @@ export function AppLayout({
     setSidebarOpen(false);
   };
 
+  const getBadgeCount = (badgeKey?: NavBadgeKey) => {
+    if (!badgeKey) return 0;
+    if (badgeKey === 'notifications') return effectiveUnreadNotifs;
+    if (badgeKey === 'messages') return effectiveUnreadMessages;
+    return categoryCounts[badgeKey] ?? 0;
+  };
+
   const renderBadge = (badgeKey?: NavBadgeKey) => {
-    if (!badgeKey) return null;
-    const count =
-      badgeKey === 'notifications'
-        ? effectiveUnreadNotifs
-        : badgeKey === 'messages'
-          ? effectiveUnreadMessages
-          : categoryCounts[badgeKey] ?? 0;
+    const count = getBadgeCount(badgeKey);
     if (!count) return null;
     if (badgeKey === 'notifications' || badgeKey === 'messages') {
       return (
@@ -340,6 +341,7 @@ export function AppLayout({
       >
         {MOBILE_BOTTOM_NAV.map((item) => {
           const Icon = item.icon;
+          const badgeCount = getBadgeCount(item.badgeKey);
           return (
             <NavLink
               key={item.to}
@@ -352,7 +354,14 @@ export function AppLayout({
                 )
               }
             >
-              <Icon className="h-5 w-5" />
+              <span className="relative">
+                <Icon className="h-5 w-5" />
+                {badgeCount > 0 && (
+                  <span className="absolute -right-2 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground ring-2 ring-card">
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                )}
+              </span>
               <span>{item.label}</span>
             </NavLink>
           );

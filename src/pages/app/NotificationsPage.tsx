@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -15,13 +16,58 @@ import { formatRelativeTime } from '@/lib/utils/dates';
 import type { AppNotification } from '@/types';
 
 export function NotificationsPage() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const navigate = useNavigate();
   const [items, setItems] = useState<AppNotification[]>([]);
 
   useEffect(() => {
     if (!profile?.uid) return;
     return subscribeToNotifications(profile.uid, setItems);
   }, [profile?.uid]);
+
+  const getNotificationTarget = (n: AppNotification): { route: string; label: string } => {
+    const t = n.targetType;
+    const type = n.type;
+    if (t === 'meeting' || type === 'meeting_invitation' || type === 'new_meeting') {
+      return { route: '/app/meetings', label: 'Meetings' };
+    }
+    if (t === 'resource' || type === 'new_resource') {
+      return { route: '/app/resources', label: 'Resources' };
+    }
+    if (t === 'announcement' || t === 'poll' || type === 'new_announcement' || type === 'new_poll') {
+      return { route: '/app/announcements', label: 'Announcements & Polls' };
+    }
+    if (t === 'event' || type === 'deadline_reminder' || type === 'new_event') {
+      return { route: '/app/calendar', label: 'Calendar' };
+    }
+    if (t === 'project' || type === 'project_invitation' || type === 'new_project') {
+      return { route: '/app/projects', label: 'Projects' };
+    }
+    if (t === 'study_group' || type === 'study_group_invite' || type === 'new_study_group') {
+      return { route: '/app/groups', label: 'Study Groups' };
+    }
+    if (t === 'conversation' || type === 'new_direct_message' || type === 'new_group_message') {
+      return { route: '/app/messages', label: 'Messages' };
+    }
+    if (t === 'registration' || type === 'registration_request') {
+      return {
+        route: role === 'super_admin' ? '/app/admin/super' : '/app/admin/school',
+        label: 'Approvals',
+      };
+    }
+    if (t === 'post') {
+      return { route: '/app', label: 'Home' };
+    }
+    return { route: '/app', label: 'Home' };
+  };
+
+  const handleOpenNotification = (n: AppNotification) => {
+    if (!n.read) {
+      void markNotificationRead(n.id);
+    }
+    const { route } = getNotificationTarget(n);
+    navigate(route);
+  };
 
   const unreadIds = items.filter((n) => !n.read).map((n) => n.id);
 
@@ -49,25 +95,44 @@ export function NotificationsPage() {
           />
         ) : (
           <div className="space-y-2.5">
-            {items.map((n) => (
-              <Card key={n.id} className={n.read ? 'opacity-75' : 'border-primary/40'}>
-                <CardContent className="flex items-start justify-between gap-4 p-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm">{n.title}</span>
-                      {!n.read && <Badge>New</Badge>}
+            {items.map((n) => {
+              const target = getNotificationTarget(n);
+              return (
+                <Card
+                  key={n.id}
+                  onClick={() => handleOpenNotification(n)}
+                  className={`cursor-pointer transition-colors hover:bg-secondary/40 ${
+                    n.read ? 'opacity-75' : 'border-primary/40'
+                  }`}
+                >
+                  <CardContent className="flex items-start justify-between gap-4 p-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-sm">{n.title}</span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {target.label}
+                        </Badge>
+                        {!n.read && <Badge>New</Badge>}
+                      </div>
+                      <p className="text-sm text-muted-foreground">{n.body}</p>
+                      <p className="text-xs text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
                     </div>
-                    <p className="text-sm text-muted-foreground">{n.body}</p>
-                    <p className="text-xs text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
-                  </div>
-                  {!n.read && (
-                    <Button size="sm" variant="ghost" onClick={() => void markNotificationRead(n.id)}>
-                      Mark read
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
+                    {!n.read && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void markNotificationRead(n.id);
+                        }}
+                      >
+                        Mark read
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>
