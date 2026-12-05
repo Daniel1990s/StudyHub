@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Edit3, Loader2, Save, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Edit3, Loader2, Save, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -11,8 +11,10 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ACADEMIC_SECTIONS, BATCH_YEARS, ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { updateMyProfile } from '@/services/communityService';
+import { uploadFileToStorage } from '@/lib/storage/upload';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
 
@@ -28,7 +30,106 @@ export function ProfilePage() {
   const [location, setLocation] = useState(profile?.location ?? '');
   const [interestsText, setInterestsText] = useState((profile?.interests ?? []).join(', '));
   const [skillsText, setSkillsText] = useState((profile?.skills ?? []).join(', '));
+  const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+
+  const clearPendingPhoto = () => {
+    setPendingPhotoFile(null);
+    setPhotoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const stopCamera = () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      cameraStreamRef.current = null;
+    }
+    setCameraOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const handleSelectPhotoFile = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a valid image file.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Profile picture must be 5 MB or smaller.');
+      return;
+    }
+    setPendingPhotoFile(file);
+    setPhotoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+  };
+
+  const handleOpenCamera = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => null);
+        }
+      }, 50);
+    } catch {
+      cameraInputRef.current?.click();
+    }
+  };
+
+  const handleCapturePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      toast.error('Camera is still initializing.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          toast.error('Failed to capture photo.');
+          return;
+        }
+        const capturedFile = new File([blob], `profile-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        handleSelectPhotoFile(capturedFile);
+        stopCamera();
+      },
+      'image/jpeg',
+      0.9
+    );
+  };
 
   const syncFromProfile = () => {
     if (!profile) return;
@@ -41,6 +142,7 @@ export function ProfilePage() {
     setLocation(profile.location ?? '');
     setInterestsText((profile.interests ?? []).join(', '));
     setSkillsText((profile.skills ?? []).join(', '));
+    clearPendingPhoto();
   };
 
   useEffect(() => {
@@ -61,9 +163,16 @@ export function ProfilePage() {
     }
     setSaving(true);
     try {
+      let uploadedPhotoURL: string | undefined;
+      if (pendingPhotoFile) {
+        const uploaded = await uploadFileToStorage(pendingPhotoFile, `avatars/${profile.uid}`);
+        uploadedPhotoURL = uploaded.url;
+      }
+
       await updateMyProfile(profile.uid, {
         fullName: fullName.trim(),
         ...(cleanUsername ? { username: cleanUsername } : {}),
+        ...(uploadedPhotoURL ? { photoURL: uploadedPhotoURL } : {}),
         grade: grade.trim(),
         department: department.trim(),
         section: section.trim(),
@@ -78,6 +187,7 @@ export function ProfilePage() {
           .map((s) => s.trim())
           .filter(Boolean),
       });
+      clearPendingPhoto();
       toast.success('Profile updated.');
       setEditing(false);
     } catch (err) {
@@ -94,7 +204,7 @@ export function ProfilePage() {
           <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-6">
             <div className="flex items-center gap-4">
               <Avatar
-                src={profile?.photoURL}
+                src={photoPreviewUrl || profile?.photoURL}
                 name={profile?.fullName}
                 size="xl"
                 online={profile?.onlineStatusPreference}
@@ -172,6 +282,53 @@ export function ProfilePage() {
               </div>
             ) : (
               <form onSubmit={handleSave} className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl border border-border bg-secondary/20 p-4">
+                  <Avatar src={photoPreviewUrl || profile?.photoURL} name={profile?.fullName} size="lg" />
+                  <div className="space-y-2 flex-1">
+                    <p className="text-sm font-medium">Profile Picture</p>
+                    <p className="text-xs text-muted-foreground">
+                      Choose an image from your device or take a photo directly with your camera (max 5 MB).
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleSelectPhotoFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                      <input
+                        ref={cameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleSelectPhotoFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                      <Button type="button" size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
+                        <Upload className="h-4 w-4" />
+                        Choose from File
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => void handleOpenCamera()}>
+                        <Camera className="h-4 w-4" />
+                        Direct Camera
+                      </Button>
+                      {pendingPhotoFile && (
+                        <Button type="button" size="sm" variant="ghost" onClick={clearPendingPhoto}>
+                          <X className="h-4 w-4" />
+                          Reset Photo
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="pName">Full name</Label>
@@ -261,6 +418,28 @@ export function ProfilePage() {
             )}
           </CardContent>
         </Card>
+
+        <Dialog open={cameraOpen} onOpenChange={(next) => { if (!next) stopCamera(); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Take Profile Photo</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="overflow-hidden rounded-xl border border-border bg-black aspect-square max-h-80 mx-auto flex items-center justify-center">
+                <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={stopCamera}>
+                  Cancel
+                </Button>
+                <Button type="button" onClick={handleCapturePhoto}>
+                  <Camera className="h-4 w-4" />
+                  Capture Photo
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </AppLayout>
   );
