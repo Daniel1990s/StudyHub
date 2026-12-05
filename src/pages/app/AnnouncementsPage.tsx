@@ -33,7 +33,7 @@ export function AnnouncementsPage() {
 
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
-  const [annScope, setAnnScope] = useState<'global' | 'school'>('school');
+  const [annScope, setAnnScope] = useState<'global' | 'school'>(role === 'super_admin' ? 'global' : 'school');
   const [annPriority, setAnnPriority] = useState<'normal' | 'important' | 'urgent'>('normal');
 
   const [pollTitle, setPollTitle] = useState('');
@@ -52,11 +52,12 @@ export function AnnouncementsPage() {
     e.preventDefault();
     if (!profile || !annTitle.trim() || !annContent.trim()) return;
     try {
+      const effectiveScope = role === 'super_admin' ? annScope : 'school';
       await createAnnouncement({
         title: annTitle.trim(),
         content: annContent.trim(),
-        scope: role === 'super_admin' ? annScope : 'school',
-        schoolId: profile.schoolId,
+        scope: effectiveScope,
+        schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null,
         authorId: profile.uid,
         authorName: profile.fullName,
         priority: annPriority,

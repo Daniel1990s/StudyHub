@@ -118,7 +118,7 @@ export async function createAnnouncement(params: {
   title: string;
   content: string;
   scope: VisibilityScope;
-  schoolId?: string;
+  schoolId?: string | null;
   authorId: string;
   authorName: string;
   priority: 'normal' | 'important' | 'urgent';
@@ -126,6 +126,7 @@ export async function createAnnouncement(params: {
   const db = requireDb();
   await addDoc(collection(db, 'announcements'), {
     ...params,
+    schoolId: params.schoolId ?? null,
     createdAt: serverTimestamp(),
   });
 }
