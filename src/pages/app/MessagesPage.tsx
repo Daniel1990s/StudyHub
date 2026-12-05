@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import {
   canMessageUser,
   createConversation,
+  markConversationRead,
   sendChatMessage,
   softDeleteChatMessage,
   subscribeToConversations,
@@ -93,8 +94,19 @@ export function MessagesPage() {
       setMessages([]);
       return;
     }
+    if (profile?.uid) {
+      void markConversationRead(activeId, profile.uid).catch(() => null);
+    }
     return subscribeToMessages(activeId, setMessages);
-  }, [activeId]);
+  }, [activeId, profile?.uid]);
+
+  useEffect(() => {
+    if (!activeId || !profile?.uid) return;
+    const conv = conversations.find((c) => c.id === activeId);
+    if ((conv?.unreadCounts?.[profile.uid] ?? 0) > 0) {
+      void markConversationRead(activeId, profile.uid).catch(() => null);
+    }
+  }, [activeId, conversations, profile?.uid]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,27 +196,37 @@ export function MessagesPage() {
                 No conversations yet. Find a classmate in Explore to start chatting.
               </div>
             ) : (
-              conversations.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setActiveId(c.id)}
-                  className={`w-full text-left p-3.5 transition-colors hover:bg-secondary/60 ${
-                    activeId === c.id ? 'bg-primary/10' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-medium text-sm truncate">
-                      {c.type === 'group' && <Users className="h-3.5 w-3.5 text-primary shrink-0" />}
-                      {c.title || 'Direct Conversation'}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground shrink-0">
-                      {formatRelativeTime(c.lastMessageAt)}
-                    </span>
-                  </div>
-                  <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage || 'No messages yet'}</p>
-                </button>
-              ))
+              conversations.map((c) => {
+                const unread = profile?.uid ? c.unreadCounts?.[profile.uid] ?? 0 : 0;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setActiveId(c.id)}
+                    className={`w-full text-left p-3.5 transition-colors hover:bg-secondary/60 ${
+                      activeId === c.id ? 'bg-primary/10' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-medium text-sm truncate">
+                        {c.type === 'group' && <Users className="h-3.5 w-3.5 text-primary shrink-0" />}
+                        {c.title || 'Direct Conversation'}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unread > 0 && (
+                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+                            {unread > 99 ? '99+' : unread}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-muted-foreground">
+                          {formatRelativeTime(c.lastMessageAt)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage || 'No messages yet'}</p>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

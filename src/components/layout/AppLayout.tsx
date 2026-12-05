@@ -27,6 +27,7 @@ export function AppLayout({
   const [searchQuery, setSearchQuery] = useState('');
   const [pendingCount, setPendingCount] = useState(0);
   const [liveUnreadNotifs, setLiveUnreadNotifs] = useState(0);
+  const [liveUnreadMessages, setLiveUnreadMessages] = useState(0);
   const prevPendingRef = useRef<number | null>(null);
   const navigate = useNavigate();
 
@@ -37,7 +38,21 @@ export function AppLayout({
       (snap) => setLiveUnreadNotifs(snap.size),
       () => null
     );
-    return () => unsubNotifs();
+    const unsubMsgs = onSnapshot(
+      query(collection(db, 'conversations'), where('participantIds', 'array-contains', profile.uid)),
+      (snap) => {
+        const total = snap.docs.reduce((sum, d) => {
+          const unreadCounts = d.data()?.unreadCounts as Record<string, number> | undefined;
+          return sum + (unreadCounts?.[profile.uid] ?? 0);
+        }, 0);
+        setLiveUnreadMessages(total);
+      },
+      () => null
+    );
+    return () => {
+      unsubNotifs();
+      unsubMsgs();
+    };
   }, [profile?.uid]);
 
   useEffect(() => {
@@ -70,6 +85,7 @@ export function AppLayout({
   }, [role, profile?.schoolId]);
 
   const effectiveUnreadNotifs = unreadNotifications || liveUnreadNotifs;
+  const effectiveUnreadMessages = unreadMessages || liveUnreadMessages;
 
   const visibleAdminItems = ADMIN_NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
 
@@ -82,7 +98,7 @@ export function AppLayout({
 
   const renderBadge = (badgeKey?: 'notifications' | 'messages') => {
     const count =
-      badgeKey === 'notifications' ? effectiveUnreadNotifs : badgeKey === 'messages' ? unreadMessages : 0;
+      badgeKey === 'notifications' ? effectiveUnreadNotifs : badgeKey === 'messages' ? effectiveUnreadMessages : 0;
     if (!count) return null;
     return (
       <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">

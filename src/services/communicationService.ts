@@ -146,6 +146,13 @@ export async function sendChatMessage(params: {
   }).catch(() => null);
 }
 
+export async function markConversationRead(conversationId: string, uid: string) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    [`unreadCounts.${uid}`]: 0,
+  });
+}
+
 export async function softDeleteChatMessage(conversationId: string, messageId: string) {
   const db = requireDb();
   await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {

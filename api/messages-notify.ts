@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import {
   ApiError,
-  createSystemNotification,
   getAdminServices,
   handleApiError,
   requireApprovedCaller,
@@ -10,7 +10,7 @@ import {
 
 const notifySchema = z.object({
   conversationId: z.string().min(1),
-  preview: z.string().max(120),
+  preview: z.string().max(120).optional(),
 });
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -20,10 +20,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const caller = await requireApprovedCaller(req);
-    const { conversationId, preview } = notifySchema.parse(req.body ?? {});
+    const { conversationId } = notifySchema.parse(req.body ?? {});
     const { db } = getAdminServices();
 
-    const convSnap = await db.collection('conversations').doc(conversationId).get();
+    const convRef = db.collection('conversations').doc(conversationId);
+    const convSnap = await convRef.get();
     if (!convSnap.exists) throw new ApiError(404, 'Conversation not found.');
     const conv = convSnap.data()!;
 
@@ -33,20 +34,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const recipients = participants.filter((id) => id !== caller.uid);
-    await Promise.all(
-      recipients.map((recipientId) =>
-        createSystemNotification({
-          recipientId,
-          type: conv.type === 'group' ? 'new_group_message' : 'new_direct_message',
-          title: conv.type === 'group' ? conv.title || 'New Group Message' : 'New Direct Message',
-          body: preview || 'Sent an attachment',
-          targetType: 'conversation',
-          targetId: conversationId,
-        })
-      )
-    );
+    if (recipients.length > 0) {
+      const updates: Record<string, unknown> = {};
+      for (const recipientId of recipients) {
+        updates[`unreadCounts.${recipientId}`] = FieldValue.increment(1);
+      }
+      await convRef.update(updates);
+    }
 
-    return res.json({ notified: recipients.length });
+    return res.json({ updated: recipients.length });
   } catch (err) {
     return handleApiError(res, err);
   }
