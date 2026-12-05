@@ -28,7 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const conv = convSnap.data()!;
 
     const participants = (conv.participantIds as string[] | undefined) ?? [];
-    if (!participants.includes(caller.uid)) {
+    if (!participants.includes(caller.uid) && caller.role !== 'super_admin') {
       throw new ApiError(403, 'You are not a participant in this conversation.');
     }
 

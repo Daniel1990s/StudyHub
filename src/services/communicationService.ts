@@ -19,12 +19,15 @@ import { requireDb, requireStorage } from '@/lib/firebase/config';
 import type { AppNotification, ChatMessage, Conversation, Meeting, PostAttachment, UserProfile } from '@/types';
 
 export function canMessageUser(
-  sender: Pick<UserProfile, 'uid' | 'schoolId' | 'blockedUserIds' | 'connectionIds'>,
+  sender: Pick<UserProfile, 'uid' | 'schoolId' | 'blockedUserIds' | 'connectionIds'> & { role?: UserProfile['role'] },
   recipient: Pick<UserProfile, 'uid' | 'schoolId' | 'messagingPrivacy' | 'blockedUserIds' | 'connectionIds'>,
   hasSharedProjectOrGroup = false
 ): { allowed: boolean; reason?: string } {
   if (sender.uid === recipient.uid) {
     return { allowed: false, reason: 'Cannot start a conversation with yourself.' };
+  }
+  if (sender.role === 'super_admin') {
+    return { allowed: true };
   }
   if (recipient.blockedUserIds?.includes(sender.uid) || sender.blockedUserIds?.includes(recipient.uid)) {
     return { allowed: false, reason: 'Messaging is unavailable due to block settings.' };

@@ -393,7 +393,8 @@ service cloud.firestore {
     }
 
     function isValidPostVisibilityScope() {
-      return (request.resource.data.visibility == 'global') ||
+      return isSuperAdmin() ||
+        (request.resource.data.visibility == 'global') ||
         (request.resource.data.visibility == 'school' && request.resource.data.schoolId == userSchoolId()) ||
         (request.resource.data.visibility == 'project' && request.resource.data.projectId is string && isProjectMember(request.resource.data.projectId)) ||
         (request.resource.data.visibility == 'study_group' && request.resource.data.groupId is string && isGroupMember(request.resource.data.groupId));
@@ -750,6 +751,7 @@ service cloud.firestore {
         isValidPostVisibilityScope();
 
       allow update: if isApprovedAndVerified() && (
+        isSuperAdmin() ||
         (resource.data.authorId == request.auth.uid &&
          areImmutableFieldsUnchanged(['authorId', 'moderationStatus', 'createdAt', 'visibility', 'schoolId', 'projectId', 'groupId']) &&
          isValidPost()) ||
@@ -863,11 +865,11 @@ service cloud.firestore {
         );
 
         allow create: if isApprovedAndVerified() &&
-          (isProjectMember(projectId) || isProjectLeader(projectId)) &&
+          (isProjectMember(projectId) || isProjectLeader(projectId) || isSuperAdmin()) &&
           isValidProjectTask();
 
         allow update: if isApprovedAndVerified() &&
-          (isProjectMember(projectId) || isProjectLeader(projectId)) &&
+          (isProjectMember(projectId) || isProjectLeader(projectId) || isSuperAdmin()) &&
           areImmutableFieldsUnchanged(['createdAt']) &&
           isValidProjectTask();
 
@@ -989,38 +991,42 @@ service cloud.firestore {
           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
       }
 
-      allow read: if isApprovedAndVerified() &&
-        request.auth.uid in resource.data.participantIds;
+      allow read: if (isApprovedAndVerified() &&
+        request.auth.uid in resource.data.participantIds) || isSuperAdmin();
 
       allow create: if isApprovedAndVerified() &&
         request.resource.data.createdBy == request.auth.uid &&
         request.auth.uid in request.resource.data.participantIds &&
         isValidConversation();
 
-      allow update: if isApprovedAndVerified() &&
-        request.auth.uid in resource.data.participantIds &&
-        request.auth.uid in request.resource.data.participantIds &&
-        areImmutableFieldsUnchanged(['createdBy', 'type', 'createdAt']) &&
-        (resource.data.type != 'direct' || areImmutableFieldsUnchanged(['participantIds'])) &&
-        isValidConversation();
+      allow update: if isApprovedAndVerified() && (
+        isSuperAdmin() ||
+        (request.auth.uid in resource.data.participantIds &&
+         request.auth.uid in request.resource.data.participantIds &&
+         areImmutableFieldsUnchanged(['createdBy', 'type', 'createdAt']) &&
+         (resource.data.type != 'direct' || areImmutableFieldsUnchanged(['participantIds'])) &&
+         isValidConversation())
+      );
 
-      allow delete: if false;
+      allow delete: if isSuperAdmin();
 
       match /messages/{messageId} {
-        allow read: if isApprovedAndVerified() && isParticipant();
+        allow read: if (isApprovedAndVerified() && isParticipant()) || isSuperAdmin();
 
         allow create: if isApprovedAndVerified() &&
-          isParticipant() &&
+          (isParticipant() || isSuperAdmin()) &&
           request.resource.data.senderId == request.auth.uid &&
           isValidMessage();
 
-        allow update: if isApprovedAndVerified() &&
-          isParticipant() &&
-          resource.data.senderId == request.auth.uid &&
-          areImmutableFieldsUnchanged(['senderId', 'conversationId', 'createdAt', 'messageType']) &&
-          isValidMessage();
+        allow update: if isApprovedAndVerified() && (
+          isSuperAdmin() ||
+          (isParticipant() &&
+           resource.data.senderId == request.auth.uid &&
+           areImmutableFieldsUnchanged(['senderId', 'conversationId', 'createdAt', 'messageType']) &&
+           isValidMessage())
+        );
 
-        allow delete: if false;
+        allow delete: if isSuperAdmin();
       }
     }
 

@@ -36,16 +36,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'createMeeting') {
       const data = createMeetingSchema.parse(payload);
-      if (data.projectId) {
-        const m = await db.collection('projects').doc(data.projectId).collection('members').doc(caller.uid).get();
-        if (!m.exists || m.data()?.status !== 'active') {
-          throw new ApiError(403, 'Must be an active project member.');
+      if (caller.role !== 'super_admin') {
+        if (data.projectId) {
+          const m = await db.collection('projects').doc(data.projectId).collection('members').doc(caller.uid).get();
+          if (!m.exists || m.data()?.status !== 'active') {
+            throw new ApiError(403, 'Must be an active project member.');
+          }
         }
-      }
-      if (data.groupId) {
-        const m = await db.collection('studyGroups').doc(data.groupId).collection('members').doc(caller.uid).get();
-        if (!m.exists || m.data()?.status !== 'active') {
-          throw new ApiError(403, 'Must be an active study group member.');
+        if (data.groupId) {
+          const m = await db.collection('studyGroups').doc(data.groupId).collection('members').doc(caller.uid).get();
+          if (!m.exists || m.data()?.status !== 'active') {
+            throw new ApiError(403, 'Must be an active study group member.');
+          }
         }
       }
 
@@ -98,7 +100,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const meeting = meetingSnap.data()!;
       if (meeting.status === 'ended') throw new ApiError(400, 'This meeting has already ended.');
 
-      let authorized = meeting.hostId === caller.uid || (meeting.invitedUserIds ?? []).includes(caller.uid);
+      let authorized =
+        caller.role === 'super_admin' ||
+        meeting.hostId === caller.uid ||
+        (meeting.invitedUserIds ?? []).includes(caller.uid);
       if (!authorized && meeting.projectId) {
         const m = await db.collection('projects').doc(meeting.projectId).collection('members').doc(caller.uid).get();
         authorized = m.exists && m.data()?.status === 'active';
