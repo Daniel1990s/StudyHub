@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Megaphone, Plus } from 'lucide-react';
+import { BarChart3, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -18,12 +18,17 @@ import { EmptyState } from '@/components/ui/empty-state';
 import {
   createAnnouncement,
   createPoll,
+  deleteAnnouncement,
+  deletePoll,
   fetchAnnouncements,
   fetchPolls,
+  updateAnnouncement,
+  updatePoll,
   voteInPoll,
 } from '@/services/productivityService';
 import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import type { Announcement, Poll } from '@/types';
 
 export function AnnouncementsPage() {
   const { profile, role } = useAuth();
@@ -31,13 +36,16 @@ export function AnnouncementsPage() {
   const [annOpen, setAnnOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
 
+  const [editingAnn, setEditingAnn] = useState<Announcement | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
   const [annScope, setAnnScope] = useState<'global' | 'school'>(role === 'super_admin' ? 'global' : 'school');
   const [annPriority, setAnnPriority] = useState<'normal' | 'important' | 'urgent'>('normal');
 
+  const [editingPoll, setEditingPoll] = useState<Poll | null>(null);
   const [pollTitle, setPollTitle] = useState('');
   const [pollOptions, setPollOptions] = useState('Option A\nOption B\nOption C');
+  const [pollClosed, setPollClosed] = useState(false);
 
   const annQuery = useQuery({
     queryKey: ['announcements', profile?.schoolId],
@@ -48,22 +56,61 @@ export function AnnouncementsPage() {
     queryFn: () => fetchPolls(profile?.schoolId),
   });
 
-  const handleCreateAnnouncement = async (e: React.FormEvent) => {
+  const canManageAnnouncement = (a: Announcement) =>
+    role === 'super_admin' || (role === 'school_admin' && a.scope === 'school' && a.schoolId === profile?.schoolId);
+
+  const canManagePoll = (p: Poll) =>
+    role === 'super_admin' ||
+    p.authorId === profile?.uid ||
+    (role === 'school_admin' && p.scope === 'school' && p.schoolId === profile?.schoolId);
+
+  const openCreateAnn = () => {
+    setEditingAnn(null);
+    setAnnTitle('');
+    setAnnContent('');
+    setAnnScope(role === 'super_admin' ? 'global' : 'school');
+    setAnnPriority('normal');
+    setAnnOpen(true);
+  };
+
+  const openEditAnn = (a: Announcement) => {
+    setEditingAnn(a);
+    setAnnTitle(a.title);
+    setAnnContent(a.content);
+    setAnnScope(a.scope === 'school' ? 'school' : 'global');
+    setAnnPriority(a.priority);
+    setAnnOpen(true);
+  };
+
+  const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !annTitle.trim() || !annContent.trim()) return;
     try {
       const effectiveScope = role === 'super_admin' ? annScope : 'school';
-      await createAnnouncement({
-        title: annTitle.trim(),
-        content: annContent.trim(),
-        scope: effectiveScope,
-        schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null,
-        authorId: profile.uid,
-        authorName: profile.fullName,
-        priority: annPriority,
-      });
-      toast.success('Announcement published.');
+      if (editingAnn) {
+        await updateAnnouncement(editingAnn.id, {
+          title: annTitle.trim(),
+          content: annContent.trim(),
+          priority: annPriority,
+          ...(role === 'super_admin'
+            ? { scope: effectiveScope, schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null }
+            : {}),
+        });
+        toast.success('Announcement updated.');
+      } else {
+        await createAnnouncement({
+          title: annTitle.trim(),
+          content: annContent.trim(),
+          scope: effectiveScope,
+          schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null,
+          authorId: profile.uid,
+          authorName: profile.fullName,
+          priority: annPriority,
+        });
+        toast.success('Announcement published.');
+      }
       setAnnOpen(false);
+      setEditingAnn(null);
       setAnnTitle('');
       setAnnContent('');
       void qc.invalidateQueries({ queryKey: ['announcements'] });
@@ -72,29 +119,73 @@ export function AnnouncementsPage() {
     }
   };
 
-  const handleCreatePoll = async (e: React.FormEvent) => {
+  const handleDeleteAnnouncement = async (id: string) => {
+    try {
+      await deleteAnnouncement(id);
+      toast.success('Announcement deleted.');
+      void qc.invalidateQueries({ queryKey: ['announcements'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const openCreatePoll = () => {
+    setEditingPoll(null);
+    setPollTitle('');
+    setPollOptions('Option A\nOption B\nOption C');
+    setPollClosed(false);
+    setPollOpen(true);
+  };
+
+  const openEditPoll = (p: Poll) => {
+    setEditingPoll(p);
+    setPollTitle(p.title);
+    setPollClosed(Boolean(p.closed));
+    setPollOpen(true);
+  };
+
+  const handleSavePoll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !pollTitle.trim()) return;
-    const labels = pollOptions
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (labels.length < 2) {
-      toast.error('Provide at least two poll options.');
-      return;
-    }
     try {
-      await createPoll({
-        title: pollTitle.trim(),
-        optionLabels: labels,
-        allowMultiple: false,
-        scope: 'global',
-        schoolId: profile.schoolId,
-        authorId: profile.uid,
-      });
-      toast.success('Poll created.');
+      if (editingPoll) {
+        await updatePoll(editingPoll.id, {
+          title: pollTitle.trim(),
+          closed: pollClosed,
+        });
+        toast.success('Poll updated.');
+      } else {
+        const labels = pollOptions
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (labels.length < 2) {
+          toast.error('Provide at least two poll options.');
+          return;
+        }
+        await createPoll({
+          title: pollTitle.trim(),
+          optionLabels: labels,
+          allowMultiple: false,
+          scope: role === 'school_admin' && profile.schoolId ? 'school' : 'global',
+          schoolId: profile.schoolId,
+          authorId: profile.uid,
+        });
+        toast.success('Poll created.');
+      }
       setPollOpen(false);
+      setEditingPoll(null);
       setPollTitle('');
+      void qc.invalidateQueries({ queryKey: ['polls'] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleDeletePoll = async (id: string) => {
+    try {
+      await deletePoll(id);
+      toast.success('Poll deleted.');
       void qc.invalidateQueries({ queryKey: ['polls'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
@@ -110,46 +201,57 @@ export function AnnouncementsPage() {
             <p className="text-sm text-muted-foreground">Official school/global updates and community polls.</p>
           </div>
           <div className="flex gap-2">
-            <Dialog open={pollOpen} onOpenChange={setPollOpen}>
+            <Dialog open={pollOpen} onOpenChange={(next) => { setPollOpen(next); if (!next) setEditingPoll(null); }}>
               <DialogTrigger asChild>
-                <Button variant="outline">
+                <Button variant="outline" onClick={openCreatePoll}>
                   <BarChart3 className="h-4 w-4" />
                   New Poll
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Create Community Poll</DialogTitle>
+                  <DialogTitle>{editingPoll ? 'Edit Poll' : 'Create Community Poll'}</DialogTitle>
                 </DialogHeader>
-                <form onSubmit={handleCreatePoll} className="space-y-4">
+                <form onSubmit={handleSavePoll} className="space-y-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="pTitle">Question</Label>
                     <Input id="pTitle" value={pollTitle} onChange={(e) => setPollTitle(e.target.value)} required />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pOpts">Options (one per line)</Label>
-                    <Textarea id="pOpts" value={pollOptions} onChange={(e) => setPollOptions(e.target.value)} required />
-                  </div>
+                  {!editingPoll ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pOpts">Options (one per line)</Label>
+                      <Textarea id="pOpts" value={pollOptions} onChange={(e) => setPollOptions(e.target.value)} required />
+                    </div>
+                  ) : (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={pollClosed}
+                        onChange={(e) => setPollClosed(e.target.checked)}
+                      />
+                      Close poll (stop new votes)
+                    </label>
+                  )}
                   <Button type="submit" className="w-full">
-                    Publish Poll
+                    {editingPoll ? 'Update Poll' : 'Publish Poll'}
                   </Button>
                 </form>
               </DialogContent>
             </Dialog>
 
             {isAdminRole(role) && (
-              <Dialog open={annOpen} onOpenChange={setAnnOpen}>
+              <Dialog open={annOpen} onOpenChange={(next) => { setAnnOpen(next); if (!next) setEditingAnn(null); }}>
                 <DialogTrigger asChild>
-                  <Button>
+                  <Button onClick={openCreateAnn}>
                     <Plus className="h-4 w-4" />
                     New Announcement
                   </Button>
                 </DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>Publish Announcement</DialogTitle>
+                    <DialogTitle>{editingAnn ? 'Edit Announcement' : 'Publish Announcement'}</DialogTitle>
                   </DialogHeader>
-                  <form onSubmit={handleCreateAnnouncement} className="space-y-4">
+                  <form onSubmit={handleSaveAnnouncement} className="space-y-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="aTitle">Title</Label>
                       <Input id="aTitle" value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} required />
@@ -191,7 +293,7 @@ export function AnnouncementsPage() {
                       />
                     </div>
                     <Button type="submit" className="w-full">
-                      Publish
+                      {editingAnn ? 'Update Announcement' : 'Publish'}
                     </Button>
                   </form>
                 </DialogContent>
@@ -219,11 +321,33 @@ export function AnnouncementsPage() {
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between gap-2">
                       <CardTitle className="text-base">{a.title}</CardTitle>
-                      <div className="flex gap-1.5">
+                      <div className="flex items-center gap-1.5">
                         <Badge variant="outline" className="capitalize">
                           {a.scope}
                         </Badge>
                         <Badge variant={a.priority === 'urgent' ? 'destructive' : 'secondary'}>{a.priority}</Badge>
+                        {canManageAnnouncement(a) && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              onClick={() => openEditAnn(a)}
+                              aria-label="Edit announcement"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive"
+                              onClick={() => void handleDeleteAnnouncement(a.id)}
+                              aria-label="Delete announcement"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                     <CardDescription>
@@ -245,8 +369,36 @@ export function AnnouncementsPage() {
               (pollsQuery.data ?? []).map((poll) => (
                 <Card key={poll.id}>
                   <CardHeader>
-                    <CardTitle className="text-base">{poll.title}</CardTitle>
-                    <CardDescription>{poll.totalVotes ?? 0} total votes</CardDescription>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-base">{poll.title}</CardTitle>
+                        <CardDescription>
+                          {poll.totalVotes ?? 0} total votes{poll.closed ? ' · Closed' : ''}
+                        </CardDescription>
+                      </div>
+                      {canManagePoll(poll) && (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            onClick={() => openEditPoll(poll)}
+                            aria-label="Edit poll"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            onClick={() => void handleDeletePoll(poll.id)}
+                            aria-label="Delete poll"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </CardHeader>
                   <CardContent className="space-y-2">
                     {poll.options.map((opt) => {

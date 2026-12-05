@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LiveKitRoom, VideoConference } from '@livekit/components-react';
 import '@livekit/components-styles';
-import { Loader2, PhoneOff, Plus, Video } from 'lucide-react';
+import { ExternalLink, Loader2, PhoneOff, Plus, Video } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -45,6 +45,8 @@ export function MeetingsPage() {
   const [creating, setCreating] = useState(false);
 
   const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [activeProvider, setActiveProvider] = useState<'livekit' | 'jitsi' | null>(null);
+  const [activeRoomName, setActiveRoomName] = useState<string | null>(null);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
 
   const meetingsQuery = useQuery({
@@ -78,17 +80,28 @@ export function MeetingsPage() {
   };
 
   const handleJoin = async (meetingId: string) => {
-    if (!isLiveKitConfigured) {
-      toast.error('LiveKit is not configured. Set VITE_LIVEKIT_URL and backend secrets to join video rooms.');
-      return;
-    }
     try {
-      const { token } = await callGenerateLiveKitToken(meetingId);
-      setActiveToken(token);
+      const res = await callGenerateLiveKitToken(meetingId);
+      setActiveRoomName(res.roomName);
       setActiveMeetingId(meetingId);
+      if (res.provider !== 'jitsi' && res.token && isLiveKitConfigured) {
+        setActiveProvider('livekit');
+        setActiveToken(res.token);
+      } else {
+        setActiveProvider('jitsi');
+        setActiveToken(null);
+      }
+      void qc.invalidateQueries({ queryKey: ['meetings'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
+  };
+
+  const leaveRoom = () => {
+    setActiveToken(null);
+    setActiveProvider(null);
+    setActiveRoomName(null);
+    setActiveMeetingId(null);
   };
 
   return (
@@ -168,25 +181,11 @@ export function MeetingsPage() {
           )}
         </div>
 
-        {!isLiveKitConfigured && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
-            LiveKit server URL (<code>VITE_LIVEKIT_URL</code>) is not configured yet. See{' '}
-            <code>LIVEKIT_SETUP.md</code> to connect your LiveKit Cloud or self-hosted instance.
-          </div>
-        )}
-
-        {activeToken && isLiveKitConfigured ? (
+        {activeProvider === 'livekit' && activeToken && isLiveKitConfigured ? (
           <Card className="overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3">
               <CardTitle className="text-base">Live Meeting Room</CardTitle>
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => {
-                  setActiveToken(null);
-                  setActiveMeetingId(null);
-                }}
-              >
+              <Button size="sm" variant="destructive" onClick={leaveRoom}>
                 <PhoneOff className="h-4 w-4" />
                 Leave Room
               </Button>
@@ -198,13 +197,40 @@ export function MeetingsPage() {
                 connect
                 video
                 audio
-                onDisconnected={() => {
-                  setActiveToken(null);
-                  setActiveMeetingId(null);
-                }}
+                onDisconnected={leaveRoom}
               >
                 <VideoConference />
               </LiveKitRoom>
+            </div>
+          </Card>
+        ) : activeProvider === 'jitsi' && activeRoomName ? (
+          <Card className="overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3">
+              <CardTitle className="text-base">Live Meeting Room</CardTitle>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`https://meet.jit.si/StudyHub-${encodeURIComponent(activeRoomName)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Button size="sm" variant="outline">
+                    <ExternalLink className="h-4 w-4" />
+                    Open in Tab
+                  </Button>
+                </a>
+                <Button size="sm" variant="destructive" onClick={leaveRoom}>
+                  <PhoneOff className="h-4 w-4" />
+                  Leave Room
+                </Button>
+              </div>
+            </CardHeader>
+            <div className="h-[540px] bg-black">
+              <iframe
+                title="Live Meeting"
+                src={`https://meet.jit.si/StudyHub-${encodeURIComponent(activeRoomName)}#userInfo.displayName=${encodeURIComponent(profile?.fullName || 'Student')}`}
+                allow="camera; microphone; fullscreen; display-capture; autoplay"
+                className="h-full w-full border-0"
+              />
             </div>
           </Card>
         ) : (meetingsQuery.data ?? []).length === 0 ? (
@@ -238,7 +264,9 @@ export function MeetingsPage() {
                   {m.status !== 'ended' && (
                     <Button size="sm" className="flex-1" onClick={() => void handleJoin(m.id)}>
                       <Video className="h-3.5 w-3.5" />
-                      Join
+                      {m.status === 'scheduled' && (m.hostId === profile?.uid || isAdminRole(role))
+                        ? 'Start Meeting'
+                        : 'Join'}
                     </Button>
                   )}
                   {(m.hostId === profile?.uid || role === 'super_admin') && m.status !== 'ended' && (

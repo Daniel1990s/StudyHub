@@ -1160,7 +1160,8 @@ service cloud.firestore {
 
       allow delete: if isApprovedAndVerified() && (
         resource.data.authorId == request.auth.uid ||
-        isSuperAdmin()
+        isSuperAdmin() ||
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
       );
 
       match /votes/{userId} {

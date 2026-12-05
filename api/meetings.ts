@@ -128,9 +128,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { meetingId } = meetingIdSchema.parse(payload);
       const key = process.env.LIVEKIT_API_KEY;
       const secret = process.env.LIVEKIT_API_SECRET;
-      if (!key || !secret) {
-        throw new ApiError(503, 'LiveKit server secrets (LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are not configured.');
-      }
 
       const meetingSnap = await db.collection('meetings').doc(meetingId).get();
       if (!meetingSnap.exists) throw new ApiError(404, 'Meeting not found.');
@@ -154,6 +151,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if (!authorized) throw new ApiError(403, 'You are not authorized to join this meeting.');
 
+      if (meeting.status === 'scheduled' && (meeting.hostId === caller.uid || caller.role === 'super_admin' || caller.role === 'school_admin')) {
+        await meetingSnap.ref.update({ status: 'live' });
+      }
+
+      if (!key || !secret) {
+        return res.json({ provider: 'jitsi', roomName: meeting.liveKitRoomName });
+      }
+
       const userSnap = await db.collection('users').doc(caller.uid).get();
       const participantName = userSnap.data()?.fullName ?? 'Student';
 
@@ -170,11 +175,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         canPublishData: true,
       });
 
-      if (meeting.status === 'scheduled' && (meeting.hostId === caller.uid || caller.role === 'super_admin')) {
-        await meetingSnap.ref.update({ status: 'live' });
-      }
-
-      return res.json({ token: await at.toJwt(), roomName: meeting.liveKitRoomName });
+      return res.json({ provider: 'livekit', token: await at.toJwt(), roomName: meeting.liveKitRoomName });
     }
 
     if (action === 'endMeeting') {

@@ -161,6 +161,25 @@ export async function createAnnouncement(params: {
   }).catch(() => null);
 }
 
+export async function updateAnnouncement(
+  id: string,
+  updates: {
+    title: string;
+    content: string;
+    priority: 'normal' | 'important' | 'urgent';
+    scope?: VisibilityScope;
+    schoolId?: string | null;
+  }
+) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'announcements', id), updates);
+}
+
+export async function deleteAnnouncement(id: string) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'announcements', id));
+}
+
 // Polls
 export async function fetchPolls(schoolId?: string): Promise<Poll[]> {
   const db = requireDb();
@@ -257,6 +276,16 @@ export async function hasVotedInPoll(pollId: string, userId: string): Promise<bo
   const db = requireDb();
   const snap = await getDoc(doc(db, 'polls', pollId, 'votes', userId));
   return snap.exists();
+}
+
+export async function updatePoll(id: string, updates: { title: string; description?: string; closed?: boolean }) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'polls', id), updates);
+}
+
+export async function deletePoll(id: string) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'polls', id));
 }
 
 // Search Abstraction (swappable for Algolia/Typesense later)

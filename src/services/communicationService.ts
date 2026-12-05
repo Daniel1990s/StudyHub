@@ -238,8 +238,10 @@ export async function callCreateMeeting(data: {
   return callApi('/api/meetings', { action: 'createMeeting', ...data });
 }
 
-export async function callGenerateLiveKitToken(meetingId: string): Promise<{ token: string; roomName: string }> {
-  return callApi<{ token: string; roomName: string }>('/api/meetings', {
+export async function callGenerateLiveKitToken(
+  meetingId: string
+): Promise<{ provider?: 'livekit' | 'jitsi'; token?: string; roomName: string }> {
+  return callApi<{ provider?: 'livekit' | 'jitsi'; token?: string; roomName: string }>('/api/meetings', {
     action: 'generateLiveKitToken',
     meetingId,
   });
