@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
-import { Ban, Building2, Flag, GraduationCap, MapPin, MessageSquare, Users } from 'lucide-react';
+import { Ban, Building2, Check, Flag, GraduationCap, MapPin, MessageSquare, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -12,14 +13,33 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { blockUser, submitReport } from '@/services/communityService';
+import {
+  canMessageUser,
+  respondToChatRequest,
+  sendChatRequest,
+  subscribeToIncomingChatRequests,
+  subscribeToOutgoingChatRequests,
+} from '@/services/communicationService';
 import { ROLE_LABELS } from '@/constants/roles';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import type { UserProfile } from '@/types';
+import type { ChatRequest, UserProfile } from '@/types';
 
 export function UserProfileViewPage() {
   const { uid } = useParams<{ uid: string }>();
   const { profile: myProfile } = useAuth();
   const navigate = useNavigate();
+  const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
+  const [outgoingReqs, setOutgoingReqs] = useState<ChatRequest[]>([]);
+
+  useEffect(() => {
+    if (!myProfile?.uid) return;
+    const u1 = subscribeToIncomingChatRequests(myProfile.uid, setIncomingReqs);
+    const u2 = subscribeToOutgoingChatRequests(myProfile.uid, setOutgoingReqs);
+    return () => {
+      u1();
+      u2();
+    };
+  }, [myProfile?.uid]);
 
   const userQuery = useQuery({
     queryKey: ['user-profile', uid],
@@ -116,20 +136,71 @@ export function UserProfileViewPage() {
                   </div>
                 </div>
 
-                {myProfile?.uid !== user.uid && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button onClick={() => navigate(`/app/messages?with=${user.uid}`)}>
-                      <MessageSquare className="h-4 w-4" />
-                      Inbox / Message
-                    </Button>
-                    <Button variant="outline" size="icon" aria-label="Block user" onClick={() => void handleBlock()}>
-                      <Ban className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="icon" aria-label="Report user" onClick={() => void handleReport()}>
-                      <Flag className="h-4 w-4" />
-                    </Button>
-                  </div>
-                )}
+                {myProfile && myProfile.uid !== user.uid && (() => {
+                  const incoming = incomingReqs.find((r) => r.fromUid === user.uid);
+                  const outgoing = outgoingReqs.find((r) => r.toUid === user.uid);
+                  const accepted = incoming?.status === 'accepted' || outgoing?.status === 'accepted';
+                  const directCheck = canMessageUser(myProfile, user, accepted);
+
+                  return (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {incoming?.status === 'pending' ? (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void respondToChatRequest(incoming, 'accepted', myProfile)
+                                .then((convId) => {
+                                  toast.success(`Chat request from ${user.fullName} accepted.`);
+                                  if (convId) navigate(`/app/messages?with=${user.uid}`);
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            <Check className="h-4 w-4" />
+                            Accept Chat
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() =>
+                              void respondToChatRequest(incoming, 'rejected', myProfile)
+                                .then(() => toast.info('Chat request rejected.'))
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            <X className="h-4 w-4" />
+                            Reject
+                          </Button>
+                        </>
+                      ) : directCheck.allowed ? (
+                        <Button onClick={() => navigate(`/app/messages?with=${user.uid}`)}>
+                          <MessageSquare className="h-4 w-4" />
+                          Message
+                        </Button>
+                      ) : outgoing?.status === 'pending' ? (
+                        <Badge variant="warning">Chat Request Pending</Badge>
+                      ) : (
+                        <Button
+                          onClick={() =>
+                            void sendChatRequest(myProfile, user)
+                              .then(() => toast.success(`Chat request sent to ${user.fullName}.`))
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                          }
+                        >
+                          <UserPlus className="h-4 w-4" />
+                          {outgoing?.status === 'rejected' ? 'Request Chat Again' : 'Send Chat Request'}
+                        </Button>
+                      )}
+                      <Button variant="outline" size="icon" aria-label="Block user" onClick={() => void handleBlock()}>
+                        <Ban className="h-4 w-4" />
+                      </Button>
+                      <Button variant="outline" size="icon" aria-label="Report user" onClick={() => void handleReport()}>
+                        <Flag className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
 

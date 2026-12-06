@@ -1,5 +1,6 @@
 import {
   addDoc,
+  arrayUnion,
   collection,
   doc,
   getDocs,
@@ -8,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -16,7 +18,7 @@ import {
 import { callApi } from '@/lib/api/client';
 import { requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
-import type { AppNotification, ChatMessage, Conversation, Meeting, PostAttachment, UserProfile } from '@/types';
+import type { AppNotification, ChatMessage, ChatRequest, Conversation, Meeting, PostAttachment, UserProfile } from '@/types';
 
 export function canMessageUser(
   sender: Pick<UserProfile, 'uid' | 'schoolId' | 'blockedUserIds' | 'connectionIds'> & { role?: UserProfile['role'] },
@@ -144,6 +146,80 @@ export async function sendChatMessage(params: {
     conversationId: params.conversationId,
     preview: (params.text || attachments[0]?.name || 'Sent an attachment').slice(0, 120),
   }).catch(() => null);
+}
+
+export async function fetchApprovedChatDirectory(): Promise<UserProfile[]> {
+  const db = requireDb();
+  const snap = await getDocs(query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200)));
+  return snap.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }));
+}
+
+export function subscribeToIncomingChatRequests(uid: string, onData: (items: ChatRequest[]) => void): Unsubscribe {
+  const db = requireDb();
+  const q = query(collection(db, 'chatRequests'), where('toUid', '==', uid), limit(50));
+  return onSnapshot(q, (snap) => {
+    onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatRequest));
+  });
+}
+
+export function subscribeToOutgoingChatRequests(uid: string, onData: (items: ChatRequest[]) => void): Unsubscribe {
+  const db = requireDb();
+  const q = query(collection(db, 'chatRequests'), where('fromUid', '==', uid), limit(50));
+  return onSnapshot(q, (snap) => {
+    onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ChatRequest));
+  });
+}
+
+export async function sendChatRequest(sender: UserProfile, recipient: UserProfile) {
+  const db = requireDb();
+  const reqId = `${sender.uid}_${recipient.uid}`;
+  await setDoc(doc(db, 'chatRequests', reqId), {
+    fromUid: sender.uid,
+    fromName: sender.fullName,
+    fromPhotoURL: sender.photoURL ?? '',
+    toUid: recipient.uid,
+    toName: recipient.fullName,
+    toPhotoURL: recipient.photoURL ?? '',
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function respondToChatRequest(
+  req: ChatRequest,
+  decision: 'accepted' | 'rejected',
+  responder: UserProfile
+): Promise<string | null> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'chatRequests', req.id), {
+    status: decision,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (decision !== 'accepted') return null;
+
+  await updateDoc(doc(db, 'users', responder.uid), {
+    connectionIds: arrayUnion(req.fromUid),
+    updatedAt: serverTimestamp(),
+  }).catch(() => null);
+
+  // Reuse existing direct conversation if one already exists
+  const existingSnap = await getDocs(
+    query(collection(db, 'conversations'), where('participantIds', 'array-contains', responder.uid), limit(50))
+  );
+  const existing = existingSnap.docs.find((d) => {
+    const data = d.data() as Conversation;
+    return data.type === 'direct' && data.participantIds.includes(req.fromUid);
+  });
+  if (existing) return existing.id;
+
+  return createConversation({
+    type: 'direct',
+    participantIds: [req.fromUid],
+    createdBy: responder.uid,
+    title: req.fromName,
+  });
 }
 
 export async function markConversationRead(conversationId: string, uid: string) {

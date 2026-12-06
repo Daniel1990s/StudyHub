@@ -256,6 +256,19 @@ export interface Conversation {
   createdAt: unknown;
 }
 
+export interface ChatRequest {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromPhotoURL?: string;
+  toUid: string;
+  toName: string;
+  toPhotoURL?: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;

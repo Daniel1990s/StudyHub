@@ -603,7 +603,9 @@ service cloud.firestore {
         hasRequiredFields(['type', 'participantIds', 'createdBy', 'createdAt']) &&
         request.resource.data.type in ['direct', 'group'] &&
         isValidList(request.resource.data.participantIds, 50) &&
-        request.resource.data.participantIds.size() >= 2 &&
+        (request.resource.data.type == 'group'
+          ? request.resource.data.participantIds.size() >= 1
+          : request.resource.data.participantIds.size() >= 2) &&
         validStringLength('createdBy', 1, 128) &&
         isValidOptionalString('title', 0, 120) &&
         isValidOptionalString('photoURL', 0, 500) &&
@@ -1218,6 +1220,37 @@ service cloud.firestore {
       allow create: if isApprovedAndVerified() && isValidReport();
 
       allow update, delete: if false;
+    }
+
+    // 15. Chat Requests
+    match /chatRequests/{requestId} {
+      allow read: if isApproved() && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      allow create: if isApprovedAndVerified() &&
+        request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.toUid is string &&
+        request.resource.data.toUid != request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.updatedAt is timestamp;
+
+      allow update: if isApprovedAndVerified() &&
+        resource.data.toUid == request.auth.uid &&
+        resource.data.status == 'pending' &&
+        request.resource.data.fromUid == resource.data.fromUid &&
+        request.resource.data.toUid == resource.data.toUid &&
+        request.resource.data.status in ['accepted', 'rejected'] &&
+        request.resource.data.updatedAt is timestamp;
+
+      allow delete: if isApprovedAndVerified() && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid ||
+        isSuperAdmin()
+      );
     }
 
     // 15. Audit Logs (Immutable to all clients)
