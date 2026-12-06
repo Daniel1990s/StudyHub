@@ -66,6 +66,7 @@ export function MessagesPage() {
   const [searchParams] = useSearchParams();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoaded, setConversationsLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
@@ -119,6 +120,7 @@ export function MessagesPage() {
     if (!profile?.uid) return;
     return subscribeToConversations(profile.uid, (items) => {
       setConversations(items);
+      setConversationsLoaded(true);
       if (!activeId && items.length > 0) {
         setActiveId(items[0].id);
       }
@@ -138,7 +140,7 @@ export function MessagesPage() {
   // Handle ?with=<uid> deep link from Profiles / Directory
   useEffect(() => {
     const targetUid = searchParams.get('with');
-    if (!targetUid || !profile || targetUid === profile.uid) return;
+    if (!targetUid || !profile || targetUid === profile.uid || !conversationsLoaded) return;
 
     const existing = conversations.find(
       (c) => c.type === 'direct' && c.participantIds.includes(targetUid)
@@ -173,7 +175,7 @@ export function MessagesPage() {
         toast.error(getFriendlyErrorMessage(err));
       }
     })();
-  }, [searchParams, profile, conversations, incomingReqs, outgoingReqs]);
+  }, [searchParams, profile, conversations, conversationsLoaded, incomingReqs, outgoingReqs]);
 
   useEffect(() => {
     if (!activeId) {
@@ -254,9 +256,25 @@ export function MessagesPage() {
 
   const pendingIncoming = incomingReqs.filter((r) => r.status === 'pending');
 
+  const deduplicatedConversations = useMemo(() => {
+    const seenDirectContacts = new Set<string>();
+    const result: Conversation[] = [];
+    for (const c of conversations) {
+      if (c.type === 'direct') {
+        const otherUid = c.participantIds.find((id) => id !== profile?.uid);
+        if (otherUid) {
+          if (seenDirectContacts.has(otherUid)) continue;
+          seenDirectContacts.add(otherUid);
+        }
+      }
+      result.push(c);
+    }
+    return result;
+  }, [conversations, profile?.uid]);
+
   const filteredConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
-    return conversations.filter((c) => {
+    return deduplicatedConversations.filter((c) => {
       if (chatTab === 'direct' && c.type !== 'direct') return false;
       if (chatTab === 'group' && c.type !== 'group') return false;
       if (!q) return true;
@@ -266,7 +284,7 @@ export function MessagesPage() {
         (c.lastMessage ?? '').toLowerCase().includes(q)
       );
     });
-  }, [conversations, chatTab, chatSearch, usersMap, profile?.uid]);
+  }, [deduplicatedConversations, chatTab, chatSearch, usersMap, profile?.uid]);
 
   const otherPeople = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -489,7 +507,7 @@ export function MessagesPage() {
         }`}
       >
         {minimized ? (
-          conversations.map((c) => {
+          deduplicatedConversations.map((c) => {
             const meta = resolveConversationMeta(c);
             const unread = profile?.uid ? c.unreadCounts?.[profile.uid] ?? 0 : 0;
             return (

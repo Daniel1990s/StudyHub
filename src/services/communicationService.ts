@@ -3,6 +3,7 @@ import {
   arrayUnion,
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -92,6 +93,35 @@ export async function createConversation(params: {
 }): Promise<string> {
   const db = requireDb();
   const uniqueIds = Array.from(new Set([params.createdBy, ...params.participantIds]));
+
+  if (params.type === 'direct' && uniqueIds.length === 2) {
+    const existingSnap = await getDocs(
+      query(collection(db, 'conversations'), where('participantIds', 'array-contains', params.createdBy), limit(50))
+    );
+    const otherUid = uniqueIds.find((id) => id !== params.createdBy);
+    const existing = existingSnap.docs.find((d) => {
+      const data = d.data() as Conversation;
+      return data.type === 'direct' && otherUid && data.participantIds.includes(otherUid);
+    });
+    if (existing) return existing.id;
+
+    const deterministicId = `direct_${[...uniqueIds].sort().join('_')}`;
+    const deterministicRef = doc(db, 'conversations', deterministicId);
+    const detSnap = await getDoc(deterministicRef);
+    if (detSnap.exists()) return detSnap.id;
+
+    await setDoc(deterministicRef, {
+      type: 'direct',
+      participantIds: uniqueIds,
+      createdBy: params.createdBy,
+      title: params.title ?? '',
+      lastMessage: '',
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+    });
+    return deterministicId;
+  }
+
   const docRef = await addDoc(collection(db, 'conversations'), {
     type: params.type,
     participantIds: uniqueIds,
