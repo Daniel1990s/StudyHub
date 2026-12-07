@@ -292,7 +292,8 @@ export function MessagesPage() {
       if (u.uid === profile?.uid) return false;
       if (!q) return true;
       return (
-        u.fullName.toLowerCase().includes(q) ||
+        (u.fullName ?? '').toLowerCase().includes(q) ||
+        (u.username ?? '').toLowerCase().includes(q) ||
         (u.schoolName ?? '').toLowerCase().includes(q) ||
         (u.department ?? '').toLowerCase().includes(q)
       );
@@ -412,7 +413,8 @@ export function MessagesPage() {
                             (u) =>
                               u.uid !== profile?.uid &&
                               (!groupMemberSearch.trim() ||
-                                u.fullName.toLowerCase().includes(groupMemberSearch.trim().toLowerCase()))
+                                (u.fullName ?? '').toLowerCase().includes(groupMemberSearch.trim().toLowerCase()) ||
+                                (u.username ?? '').toLowerCase().includes(groupMemberSearch.trim().toLowerCase()))
                           )
                           .map((u) => {
                             const checked = selectedMemberIds.includes(u.uid);
@@ -605,7 +607,13 @@ export function MessagesPage() {
           </div>
         ) : chatTab === 'people' ? (
           <div className="divide-y divide-border">
-            {otherPeople.length === 0 ? (
+            {directoryQuery.isLoading ? (
+              <p className="p-6 text-center text-xs text-muted-foreground">Loading students...</p>
+            ) : directoryQuery.isError ? (
+              <p className="p-6 text-center text-xs text-destructive">
+                {getFriendlyErrorMessage(directoryQuery.error)}
+              </p>
+            ) : otherPeople.length === 0 ? (
               <p className="p-6 text-center text-xs text-muted-foreground">No users found.</p>
             ) : (
               otherPeople.map((person) => {
@@ -697,12 +705,13 @@ export function MessagesPage() {
               })
             )}
           </div>
-        ) : filteredConversations.length === 0 ? (
+        ) : filteredConversations.length === 0 && !(chatSearch.trim() && (chatTab === 'all' || chatTab === 'direct') && otherPeople.length > 0) ? (
           <div className="p-6 text-center text-xs text-muted-foreground">
             No conversations yet. Switch to <strong>People</strong> to send a chat request or create a <strong>Group</strong>.
           </div>
         ) : (
-          filteredConversations.map((c) => {
+          <>
+            {filteredConversations.map((c) => {
             const meta = resolveConversationMeta(c);
             const unread = profile?.uid ? c.unreadCounts?.[profile.uid] ?? 0 : 0;
             return (
@@ -767,7 +776,80 @@ export function MessagesPage() {
                 </div>
               </div>
             );
-          })
+          })}
+          {chatSearch.trim() && (chatTab === 'all' || chatTab === 'direct') && otherPeople.length > 0 && (
+            <div className="divide-y divide-border">
+              <div className="bg-secondary/40 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                People
+              </div>
+              {otherPeople.slice(0, 15).map((person) => {
+                const existingDirect = conversations.find(
+                  (c) => c.type === 'direct' && c.participantIds.includes(person.uid)
+                );
+                const incoming = incomingReqs.find((r) => r.fromUid === person.uid);
+                const outgoing = outgoingReqs.find((r) => r.toUid === person.uid);
+                const accepted = incoming?.status === 'accepted' || outgoing?.status === 'accepted';
+                const canDirect = profile ? canMessageUser(profile, person, accepted).allowed : false;
+
+                return (
+                  <div key={`search-person-${person.uid}`} className="flex items-center justify-between gap-2 p-3 hover:bg-secondary/40">
+                    <Link to={`/app/users/${person.uid}`} className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <Avatar
+                        src={person.photoURL}
+                        name={person.fullName}
+                        size="sm"
+                        online={person.onlineStatusPreference}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate hover:underline">{person.fullName}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {person.schoolName || person.department || 'Student'}
+                        </p>
+                      </div>
+                    </Link>
+                    {existingDirect ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => setActiveId(existingDirect.id)}
+                      >
+                        Chat
+                      </Button>
+                    ) : canDirect ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => navigate(`/app/messages?with=${person.uid}`)}
+                      >
+                        Message
+                      </Button>
+                    ) : outgoing?.status === 'pending' ? (
+                      <Badge variant="secondary" className="text-[10px]">
+                        Requested
+                      </Badge>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          if (!profile) return;
+                          void sendChatRequest(profile, person)
+                            .then(() => toast.success(`Chat request sent to ${person.fullName}.`))
+                            .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                        }}
+                      >
+                        <UserPlus className="h-3 w-3" />
+                        Request
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>

@@ -112,6 +112,12 @@ export function SearchPage() {
           />
         ) : searchQuery.isLoading ? (
           <p className="text-sm text-muted-foreground">Searching authorized records...</p>
+        ) : searchQuery.isError ? (
+          <EmptyState
+            icon={SearchIcon}
+            title="Search unavailable"
+            description="Could not load search results right now. Please try again."
+          />
         ) : !hasResults ? (
           <EmptyState
             icon={SearchIcon}

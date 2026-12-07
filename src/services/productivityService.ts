@@ -325,38 +325,65 @@ export const firestoreSearchProvider: SearchProvider = {
     }
     const db = requireDb();
 
-    const [studentsSnap, schoolsSnap, projectsSnap, groupsSnap, postsSnap, resourcesSnap] = await Promise.all([
-      getDocs(query(collection(db, 'users'), where('accountStatus', '==', 'approved'), where('allowDiscovery', '==', true), limit(40))),
-      getDocs(query(collection(db, 'schools'), where('status', '==', 'active'), limit(30))),
-      getDocs(query(collection(db, 'projects'), where('visibility', '==', 'global'), limit(30))),
-      getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(30))),
-      getDocs(query(collection(db, 'posts'), where('visibility', '==', 'global'), where('moderationStatus', '==', 'active'), limit(30))),
-      getDocs(query(collection(db, 'resources'), where('visibility', '==', 'global'), limit(30))),
+    const [studentsRes, schoolsRes, projectsRes, groupsRes, postsRes, resourcesRes] = await Promise.allSettled([
+      getDocs(query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200))),
+      getDocs(query(collection(db, 'schools'), where('status', '==', 'active'), limit(50))),
+      getDocs(query(collection(db, 'projects'), where('visibility', '==', 'global'), limit(50))),
+      getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(50))),
+      getDocs(query(collection(db, 'posts'), where('visibility', '==', 'global'), where('moderationStatus', '==', 'active'), limit(50))),
+      getDocs(query(collection(db, 'resources'), where('visibility', '==', 'global'), limit(50))),
     ]);
 
     return {
-      students: studentsSnap.docs
-        .map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }))
-        .filter((u) => u.fullName.toLowerCase().includes(qLower) || (u.schoolName ?? '').toLowerCase().includes(qLower)),
-      schools: schoolsSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as School)
-        .filter((s) => s.name.toLowerCase().includes(qLower)),
-      projects: projectsSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as Project)
-        .filter(
-          (p) =>
-            (p.visibility === 'global' || (schoolId && p.schoolId === schoolId)) &&
-            (p.title.toLowerCase().includes(qLower) || p.subject.toLowerCase().includes(qLower))
-        ),
-      groups: groupsSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as StudyGroup)
-        .filter((g) => g.name.toLowerCase().includes(qLower) || g.subject.toLowerCase().includes(qLower)),
-      posts: postsSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as Post)
-        .filter((p) => p.content.toLowerCase().includes(qLower)),
-      resources: resourcesSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as LearningResource)
-        .filter((r) => r.title.toLowerCase().includes(qLower) || r.subject.toLowerCase().includes(qLower)),
+      students:
+        studentsRes.status === 'fulfilled'
+          ? studentsRes.value.docs
+              .map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }))
+              .filter(
+                (u) =>
+                  u.allowDiscovery !== false &&
+                  ((u.fullName ?? '').toLowerCase().includes(qLower) ||
+                    (u.username ?? '').toLowerCase().includes(qLower) ||
+                    (u.schoolName ?? '').toLowerCase().includes(qLower) ||
+                    (u.department ?? '').toLowerCase().includes(qLower))
+              )
+          : [],
+      schools:
+        schoolsRes.status === 'fulfilled'
+          ? schoolsRes.value.docs
+              .map((d) => ({ id: d.id, ...d.data() }) as School)
+              .filter((s) => (s.name ?? '').toLowerCase().includes(qLower))
+          : [],
+      projects:
+        projectsRes.status === 'fulfilled'
+          ? projectsRes.value.docs
+              .map((d) => ({ id: d.id, ...d.data() }) as Project)
+              .filter(
+                (p) =>
+                  (p.visibility === 'global' || (schoolId && p.schoolId === schoolId)) &&
+                  ((p.title ?? '').toLowerCase().includes(qLower) || (p.subject ?? '').toLowerCase().includes(qLower))
+              )
+          : [],
+      groups:
+        groupsRes.status === 'fulfilled'
+          ? groupsRes.value.docs
+              .map((d) => ({ id: d.id, ...d.data() }) as StudyGroup)
+              .filter((g) => (g.name ?? '').toLowerCase().includes(qLower) || (g.subject ?? '').toLowerCase().includes(qLower))
+          : [],
+      posts:
+        postsRes.status === 'fulfilled'
+          ? postsRes.value.docs
+              .map((d) => ({ id: d.id, ...d.data() }) as Post)
+              .filter((p) => (p.content ?? '').toLowerCase().includes(qLower))
+          : [],
+      resources:
+        resourcesRes.status === 'fulfilled'
+          ? resourcesRes.value.docs
+              .map((d) => ({ id: d.id, ...d.data() }) as LearningResource)
+              .filter(
+                (r) => (r.title ?? '').toLowerCase().includes(qLower) || (r.subject ?? '').toLowerCase().includes(qLower)
+              )
+          : [],
     };
   },
 };
