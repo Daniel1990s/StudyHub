@@ -33,8 +33,8 @@ export function StudyGroupsPage() {
   const [creating, setCreating] = useState(false);
 
   const groupsQuery = useQuery({
-    queryKey: ['study-groups'],
-    queryFn: fetchStudyGroups,
+    queryKey: ['study-groups', profile?.schoolId, role],
+    queryFn: () => fetchStudyGroups(profile?.schoolId, role),
   });
 
   const handleCreate = async (e: React.FormEvent) => {

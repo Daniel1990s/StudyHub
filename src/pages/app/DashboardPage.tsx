@@ -36,13 +36,22 @@ export function DashboardPage() {
   });
 
   const statsQuery = useQuery({
-    queryKey: ['dashboard-stats', profile?.uid],
+    queryKey: ['dashboard-stats', profile?.uid, role],
     enabled: Boolean(profile?.uid),
     queryFn: async () => {
       const db = requireDb();
-      const [studentsSnap, projectsSnap, unreadNotifSnap, meetingsSnap] = await Promise.all([
+      const projectsQuery =
+        role === 'super_admin'
+          ? query(collection(db, 'projects'), where('status', '==', 'active'))
+          : query(collection(db, 'projects'), where('visibility', '==', 'global'), where('status', '==', 'active'));
+      const meetingsQuery =
+        role === 'super_admin'
+          ? query(collection(db, 'meetings'), where('status', 'in', ['scheduled', 'live']))
+          : query(collection(db, 'meetings'), where('scope', '==', 'global'), where('status', 'in', ['scheduled', 'live']));
+
+      const [studentsRes, projectsRes, unreadNotifRes, meetingsRes] = await Promise.allSettled([
         getCountFromServer(query(collection(db, 'users'), where('accountStatus', '==', 'approved'))),
-        getCountFromServer(query(collection(db, 'projects'), where('status', '==', 'active'))),
+        getCountFromServer(projectsQuery),
         getCountFromServer(
           query(
             collection(db, 'notifications'),
@@ -50,13 +59,13 @@ export function DashboardPage() {
             where('read', '==', false)
           )
         ),
-        getCountFromServer(query(collection(db, 'meetings'), where('status', 'in', ['scheduled', 'live']))),
+        getCountFromServer(meetingsQuery),
       ]);
       return {
-        connectedStudents: studentsSnap.data().count,
-        activeProjects: projectsSnap.data().count,
-        unreadNotifications: unreadNotifSnap.data().count,
-        upcomingMeetings: meetingsSnap.data().count,
+        connectedStudents: studentsRes.status === 'fulfilled' ? studentsRes.value.data().count : 0,
+        activeProjects: projectsRes.status === 'fulfilled' ? projectsRes.value.data().count : 0,
+        unreadNotifications: unreadNotifRes.status === 'fulfilled' ? unreadNotifRes.value.data().count : 0,
+        upcomingMeetings: meetingsRes.status === 'fulfilled' ? meetingsRes.value.data().count : 0,
       };
     },
   });

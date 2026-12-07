@@ -589,7 +589,7 @@ service cloud.firestore {
         isValidOptionalString('projectId', 0, 64) &&
         isValidOptionalString('groupId', 0, 64) &&
         isValidOptionalBool('pinned') &&
-        (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['active', 'hidden', 'banned']) &&
+        (!('moderationStatus' in request.resource.data) || request.resource.data.moderationStatus in ['active', 'restricted', 'removed', 'hidden', 'banned']) &&
         request.resource.data.downloadCount is int &&
         request.resource.data.downloadCount >= 0 &&
         request.resource.data.createdAt is timestamp;
@@ -1239,12 +1239,16 @@ service cloud.firestore {
         request.resource.data.updatedAt is timestamp;
 
       allow update: if isApprovedAndVerified() &&
-        resource.data.toUid == request.auth.uid &&
-        resource.data.status == 'pending' &&
         request.resource.data.fromUid == resource.data.fromUid &&
         request.resource.data.toUid == resource.data.toUid &&
-        request.resource.data.status in ['accepted', 'rejected'] &&
-        request.resource.data.updatedAt is timestamp;
+        request.resource.data.updatedAt is timestamp && (
+          (resource.data.toUid == request.auth.uid &&
+           resource.data.status == 'pending' &&
+           request.resource.data.status in ['accepted', 'rejected']) ||
+          (resource.data.fromUid == request.auth.uid &&
+           resource.data.status == 'rejected' &&
+           request.resource.data.status == 'pending')
+        );
 
       allow delete: if isApprovedAndVerified() && (
         resource.data.fromUid == request.auth.uid ||

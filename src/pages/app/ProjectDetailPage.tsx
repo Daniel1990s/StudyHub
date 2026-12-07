@@ -16,6 +16,7 @@ import {
   calculateProjectProgress,
   callApproveProjectMember,
   createProjectTask,
+  fetchMyProjectMembership,
   fetchProjectById,
   fetchProjectMembers,
   fetchProjectTasks,
@@ -46,25 +47,31 @@ export function ProjectDetailPage() {
     queryFn: () => fetchProjectById(projectId!),
     enabled: Boolean(projectId),
   });
+  const myMembershipQuery = useQuery({
+    queryKey: ['project-my-membership', projectId, profile?.uid],
+    queryFn: () => fetchMyProjectMembership(projectId!, profile!.uid),
+    enabled: Boolean(projectId && profile?.uid),
+  });
+
+  const project = projectQuery.data;
+  const myMembership = myMembershipQuery.data;
+  const isLeader = project?.leaderId === profile?.uid || role === 'super_admin';
+  const isActiveMember = myMembership?.status === 'active' || isLeader;
+
   const membersQuery = useQuery({
     queryKey: ['project-members', projectId],
     queryFn: () => fetchProjectMembers(projectId!),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId && isActiveMember),
   });
   const tasksQuery = useQuery({
     queryKey: ['project-tasks', projectId],
     queryFn: () => fetchProjectTasks(projectId!),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId && isActiveMember),
   });
 
-  const project = projectQuery.data;
   const members = membersQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
   const progress = calculateProjectProgress(tasks);
-
-  const myMembership = members.find((m) => m.userId === profile?.uid);
-  const isLeader = project?.leaderId === profile?.uid || role === 'super_admin';
-  const isActiveMember = myMembership?.status === 'active' || isLeader;
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,12 +124,13 @@ export function ProjectDetailPage() {
             <h1 className="mt-1 text-2xl font-bold tracking-tight">{project.title}</h1>
             <p className="text-sm text-muted-foreground">{project.description}</p>
           </div>
-          {!myMembership && profile && (
+          {!myMembership && !isLeader && profile ? (
             <Button
               onClick={() =>
                 void requestJoinProject(project.id, profile)
                   .then(() => {
                     toast.success('Join request sent to Project Leader.');
+                    void qc.invalidateQueries({ queryKey: ['project-my-membership', projectId, profile.uid] });
                     void qc.invalidateQueries({ queryKey: ['project-members', projectId] });
                   })
                   .catch((e) => toast.error(getFriendlyErrorMessage(e)))
@@ -131,7 +139,9 @@ export function ProjectDetailPage() {
               <UserPlus className="h-4 w-4" />
               Request Membership
             </Button>
-          )}
+          ) : myMembership?.status === 'pending' ? (
+            <Badge variant="warning">Membership Request Pending</Badge>
+          ) : null}
         </div>
 
         {/* Project Progress Summary */}

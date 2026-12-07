@@ -113,6 +113,12 @@ export async function fetchProjectMembers(projectId: string): Promise<ProjectMem
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ProjectMember);
 }
 
+export async function fetchMyProjectMembership(projectId: string, userId: string): Promise<ProjectMember | null> {
+  const db = requireDb();
+  const snap = await getDoc(doc(db, 'projects', projectId, 'members', userId));
+  return snap.exists() ? ({ id: snap.id, ...snap.data() } as ProjectMember) : null;
+}
+
 export async function requestJoinProject(projectId: string, user: UserProfile) {
   const db = requireDb();
   await setDoc(doc(db, 'projects', projectId, 'members', user.uid), {
@@ -173,10 +179,29 @@ export async function updateProjectTaskStatus(projectId: string, taskId: string,
 }
 
 // Study Groups
-export async function fetchStudyGroups(): Promise<StudyGroup[]> {
+export async function fetchStudyGroups(schoolId?: string, role?: string): Promise<StudyGroup[]> {
   const db = requireDb();
-  const snap = await getDocs(query(collection(db, 'studyGroups'), orderBy('createdAt', 'desc'), limit(50)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as StudyGroup);
+  if (role === 'super_admin') {
+    const snap = await getDocs(query(collection(db, 'studyGroups'), orderBy('createdAt', 'desc'), limit(50)));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as StudyGroup);
+  }
+  const queries = [getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(50)))];
+  if (role === 'school_admin' && schoolId) {
+    queries.push(getDocs(query(collection(db, 'studyGroups'), where('schoolId', '==', schoolId), limit(50))));
+  }
+  const snapshots = await Promise.allSettled(queries);
+  const map = new Map<string, StudyGroup>();
+  for (const res of snapshots) {
+    if (res.status !== 'fulfilled') continue;
+    for (const d of res.value.docs) {
+      map.set(d.id, { id: d.id, ...d.data() } as StudyGroup);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+    const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+    return tb - ta;
+  });
 }
 
 export async function createStudyGroup(params: {

@@ -29,10 +29,23 @@ describe('Role & Permission Utilities', () => {
       connectionIds: [],
     };
 
+    expect(canMessageUser(sender, { ...schoolOnlyRecipient, uid: 'u1' }).allowed).toBe(false);
     expect(canMessageUser(sender, schoolOnlyRecipient).allowed).toBe(false);
     expect(canMessageUser(sender, schoolOnlyRecipient, true).allowed).toBe(true);
     expect(
       canMessageUser(sender, { ...schoolOnlyRecipient, schoolId: 's1', blockedUserIds: ['u1'] }).allowed
     ).toBe(false);
+    expect(
+      canMessageUser(sender, { ...schoolOnlyRecipient, messagingPrivacy: 'connections', connectionIds: ['u1'] }).allowed
+    ).toBe(true);
+    expect(
+      canMessageUser(sender, { ...schoolOnlyRecipient, messagingPrivacy: 'nobody' }).allowed
+    ).toBe(false);
+    expect(
+      canMessageUser(
+        { ...sender, role: 'super_admin' },
+        { ...schoolOnlyRecipient, messagingPrivacy: 'nobody' }
+      ).allowed
+    ).toBe(true);
   });
 });

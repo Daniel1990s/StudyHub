@@ -233,10 +233,12 @@ export function ResourcesPage() {
                           variant="ghost"
                           title={res.pinned ? 'Unpin' : 'Pin resource'}
                           onClick={() =>
-                            void updateResourceAdmin(res.id, { pinned: !res.pinned }).then(() => {
-                              toast.success(res.pinned ? 'Unpinned.' : 'Pinned!');
-                              void qc.invalidateQueries({ queryKey: ['resources'] });
-                            })
+                            void updateResourceAdmin(res.id, { pinned: !res.pinned })
+                              .then(() => {
+                                toast.success(res.pinned ? 'Unpinned.' : 'Pinned!');
+                                void qc.invalidateQueries({ queryKey: ['resources'] });
+                              })
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)))
                           }
                         >
                           <Pin className={`h-3.5 w-3.5 ${res.pinned ? 'text-primary fill-primary' : ''}`} />
@@ -248,10 +250,12 @@ export function ResourcesPage() {
                           onClick={() => {
                             const nextTitle = window.prompt('Edit resource title:', res.title);
                             if (!nextTitle?.trim()) return;
-                            void updateResourceAdmin(res.id, { title: nextTitle.trim() }).then(() => {
-                              toast.success('Updated.');
-                              void qc.invalidateQueries({ queryKey: ['resources'] });
-                            });
+                            void updateResourceAdmin(res.id, { title: nextTitle.trim() })
+                              .then(() => {
+                                toast.success('Updated.');
+                                void qc.invalidateQueries({ queryKey: ['resources'] });
+                              })
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)));
                           }}
                         >
                           <Edit3 className="h-3.5 w-3.5" />
@@ -261,10 +265,12 @@ export function ResourcesPage() {
                           variant="ghost"
                           title="Ban / Remove"
                           onClick={() =>
-                            void updateResourceAdmin(res.id, { moderationStatus: 'removed' }).then(() => {
-                              toast.success('Resource banned.');
-                              void qc.invalidateQueries({ queryKey: ['resources'] });
-                            })
+                            void updateResourceAdmin(res.id, { moderationStatus: 'removed' })
+                              .then(() => {
+                                toast.success('Resource banned.');
+                                void qc.invalidateQueries({ queryKey: ['resources'] });
+                              })
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)))
                           }
                         >
                           <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
@@ -275,10 +281,12 @@ export function ResourcesPage() {
                           title="Delete resource"
                           onClick={() => {
                             if (!window.confirm('Permanently delete this resource?')) return;
-                            void deleteLearningResource(res.id).then(() => {
-                              toast.success('Deleted.');
-                              void qc.invalidateQueries({ queryKey: ['resources'] });
-                            });
+                            void deleteLearningResource(res.id)
+                              .then(() => {
+                                toast.success('Deleted.');
+                                void qc.invalidateQueries({ queryKey: ['resources'] });
+                              })
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)));
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -299,7 +307,9 @@ export function ResourcesPage() {
                           targetId: res.id,
                           reason: reason.trim(),
                           schoolId: res.schoolId,
-                        }).then(() => toast.success('Report submitted.'));
+                        })
+                          .then(() => toast.success('Report submitted.'))
+                          .catch((err) => toast.error(getFriendlyErrorMessage(err)));
                       }}
                     >
                       <Flag className="h-3.5 w-3.5" />
