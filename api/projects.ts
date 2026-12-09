@@ -16,6 +16,7 @@ const createProjectSchema = z.object({
   category: z.string().trim().min(2).max(50),
   subject: z.string().trim().min(2).max(50),
   visibility: z.enum(['private', 'school', 'global']),
+  schoolId: z.string().optional(),
   requiredSkills: z.array(z.string()).optional(),
   deadline: z.string().optional(),
 });
@@ -63,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         category: data.category,
         subject: data.subject,
         visibility: data.visibility,
-        schoolId: caller.schoolId ?? null,
+        schoolId: caller.role === 'super_admin' && data.schoolId ? data.schoolId : (caller.schoolId ?? null),
         leaderId: caller.uid,
         leaderName,
         requiredSkills: data.requiredSkills ?? [],

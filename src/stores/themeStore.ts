@@ -1,14 +1,82 @@
 import { create } from 'zustand';
 
-export type ThemePreference = 'light' | 'dark' | 'midnight' | 'ocean' | 'forest' | 'sunset' | 'system';
+export type ThemePreference =
+  | 'purple_dark'
+  | 'midnight_blue'
+  | 'dark_indigo'
+  | 'emerald_night'
+  | 'cyberpunk'
+  | 'ocean_deep'
+  | 'pure_white'
+  | 'lavender_mist'
+  | 'mint_fresh'
+  | 'rose_blush'
+  | 'gold_luxury'
+  | 'violet_galaxy'
+  | 'graphite'
+  | 'silver_cloud'
+  | 'burgundy'
+  | 'light'
+  | 'dark'
+  | 'midnight'
+  | 'ocean'
+  | 'forest'
+  | 'sunset'
+  | 'system';
 
-const DARK_THEMES = new Set<string>(['dark', 'midnight', 'ocean', 'forest', 'sunset']);
-const ALL_THEMES = ['light', 'dark', 'midnight', 'ocean', 'forest', 'sunset', 'system'] as const;
+export type FontSizePreference = 'sm' | 'md' | 'lg';
+export type DensityPreference = 'comfortable' | 'compact';
+
+const DARK_THEMES = new Set<string>([
+  'dark',
+  'midnight',
+  'ocean',
+  'forest',
+  'sunset',
+  'purple_dark',
+  'midnight_blue',
+  'dark_indigo',
+  'emerald_night',
+  'cyberpunk',
+  'ocean_deep',
+  'violet_galaxy',
+  'graphite',
+  'burgundy',
+]);
+const ALL_THEMES = [
+  'purple_dark',
+  'midnight_blue',
+  'dark_indigo',
+  'emerald_night',
+  'cyberpunk',
+  'ocean_deep',
+  'pure_white',
+  'lavender_mist',
+  'mint_fresh',
+  'rose_blush',
+  'gold_luxury',
+  'violet_galaxy',
+  'graphite',
+  'silver_cloud',
+  'burgundy',
+  'light',
+  'dark',
+  'midnight',
+  'ocean',
+  'forest',
+  'sunset',
+  'system',
+] as const;
 
 interface ThemeState {
   preference: ThemePreference;
   resolvedTheme: 'light' | 'dark';
+  fontSize: FontSizePreference;
+  density: DensityPreference;
   setPreference: (preference: ThemePreference) => void;
+  setFontSize: (size: FontSizePreference) => void;
+  setDensity: (density: DensityPreference) => void;
+  resetToDefault: () => void;
   toggleTheme: () => void;
   syncSystemTheme: () => void;
 }
@@ -37,7 +105,10 @@ function applyThemeClass(preference: ThemePreference): 'light' | 'dark' {
   const resolved = preference === 'system' ? getSystemTheme() : DARK_THEMES.has(preference) ? 'dark' : 'light';
   if (typeof document === 'undefined') return resolved;
   const root = document.documentElement;
-  root.classList.remove('dark', 'theme-midnight', 'theme-ocean', 'theme-forest', 'theme-sunset');
+  root.classList.remove(
+    'dark',
+    ...ALL_THEMES.filter((t) => t !== 'system' && t !== 'light' && t !== 'dark').map((t) => `theme-${t}`)
+  );
   if (resolved === 'dark') {
     root.classList.add('dark');
   }
@@ -53,6 +124,8 @@ const initialResolved = applyThemeClass(initialPref);
 export const useThemeStore = create<ThemeState>((set, get) => ({
   preference: initialPref,
   resolvedTheme: initialResolved,
+  fontSize: (typeof window !== 'undefined' && (localStorage.getItem('studyhub-font-size') as FontSizePreference)) || 'md',
+  density: (typeof window !== 'undefined' && (localStorage.getItem('studyhub-density') as DensityPreference)) || 'comfortable',
   setPreference: (preference) => {
     try {
       if (preference === 'system') {
@@ -65,6 +138,28 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     }
     const resolved = applyThemeClass(preference);
     set({ preference, resolvedTheme: resolved });
+  },
+  setFontSize: (fontSize) => {
+    try {
+      localStorage.setItem('studyhub-font-size', fontSize);
+      document.documentElement.style.fontSize = fontSize === 'sm' ? '14px' : fontSize === 'lg' ? '18px' : '16px';
+    } catch {
+      // ignore
+    }
+    set({ fontSize });
+  },
+  setDensity: (density) => {
+    try {
+      localStorage.setItem('studyhub-density', density);
+    } catch {
+      // ignore
+    }
+    set({ density });
+  },
+  resetToDefault: () => {
+    get().setPreference('system');
+    get().setFontSize('md');
+    get().setDensity('comfortable');
   },
   toggleTheme: () => {
     const next = get().resolvedTheme === 'dark' ? 'light' : 'dark';

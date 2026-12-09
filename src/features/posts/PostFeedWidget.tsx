@@ -80,6 +80,9 @@ export function PostFeedWidget({
   const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
+  const [pageSize, setPageSize] = useState(25);
+  const [feedSearch, setFeedSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | PostType>('all');
   const [postType, setPostType] = useState<PostType>('general');
   const [content, setContent] = useState('');
   const [hashtagsText, setHashtagsText] = useState('');
@@ -106,10 +109,10 @@ export function PostFeedWidget({
     }, 750);
   };
 
-  const queryKey = ['posts', visibility, schoolId, projectId, groupId, sortBy];
+  const queryKey = ['posts', visibility, schoolId, projectId, groupId, sortBy, pageSize];
   const postsQuery = useQuery({
     queryKey,
-    queryFn: () => fetchPostsFeed({ visibility, schoolId, projectId, groupId, sortBy }),
+    queryFn: () => fetchPostsFeed({ visibility, schoolId, projectId, groupId, sortBy, pageSize }),
   });
 
   const handleCreatePost = async (e: React.FormEvent) => {
@@ -138,7 +141,7 @@ export function PostFeedWidget({
       setHashtagsText('');
       setFiles([]);
       toast.success('Post published!');
-      void qc.invalidateQueries({ queryKey });
+      void qc.invalidateQueries({ queryKey: ['posts'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     } finally {
@@ -150,7 +153,7 @@ export function PostFeedWidget({
     if (!profile) return;
     try {
       await toggleReaction(postId, profile, type);
-      void qc.invalidateQueries({ queryKey });
+      void qc.invalidateQueries({ queryKey: ['posts'] });
       if (reactionsModalPostId === postId) {
         void qc.invalidateQueries({ queryKey: ['post-reactions', postId] });
       }
@@ -164,7 +167,7 @@ export function PostFeedWidget({
     try {
       await deletePost(postId);
       toast.success('Post deleted.');
-      void qc.invalidateQueries({ queryKey });
+      void qc.invalidateQueries({ queryKey: ['posts'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
@@ -192,7 +195,27 @@ export function PostFeedWidget({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={feedSearch}
+            onChange={(e) => setFeedSearch(e.target.value)}
+            placeholder="Search posts..."
+            className="h-8 w-44 text-xs"
+            aria-label="Search posts"
+          />
+          <Select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'all' | PostType)}
+            className="h-8 w-36 text-xs"
+            aria-label="Filter by post type"
+          >
+            <option value="all">All types</option>
+            <option value="general">General</option>
+            <option value="question">Question</option>
+            <option value="idea">Idea</option>
+            <option value="academic_discussion">Academic</option>
+            <option value="project_update">Project Update</option>
+          </Select>
           <Button
             size="sm"
             variant={sortBy === 'latest' ? 'default' : 'outline'}
@@ -263,15 +286,40 @@ export function PostFeedWidget({
       </Card>
 
       {/* Posts List */}
-      {(postsQuery.data ?? []).length === 0 ? (
+      {postsQuery.isLoading ? (
+        <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+          Loading posts...
+        </div>
+      ) : postsQuery.isError ? (
         <EmptyState
           icon={MessageCircle}
-          title="No posts yet"
-          description="Start the conversation by sharing a question, idea, or update."
+          title="Could not load posts"
+          description={getFriendlyErrorMessage(postsQuery.error)}
         />
-      ) : (
-        <div className="space-y-4">
-          {(postsQuery.data ?? []).map((post) => (
+      ) : (() => {
+        const q = feedSearch.trim().toLowerCase();
+        const visiblePosts = (postsQuery.data ?? []).filter((p) => {
+          if (typeFilter !== 'all' && p.type !== typeFilter) return false;
+          if (!q) return true;
+          return (
+            (p.content ?? '').toLowerCase().includes(q) ||
+            (p.authorName ?? '').toLowerCase().includes(q) ||
+            (p.hashtags ?? []).some((h) => h.toLowerCase().includes(q))
+          );
+        });
+        if (visiblePosts.length === 0) {
+          return (
+            <EmptyState
+              icon={MessageCircle}
+              title="No posts found"
+              description="Try adjusting your search or start the conversation by sharing a post."
+            />
+          );
+        }
+        return (
+          <div className="space-y-4">
+            {visiblePosts.map((post) => (
             <Card key={post.id}>
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-3">
@@ -525,8 +573,16 @@ export function PostFeedWidget({
               </CardContent>
             </Card>
           ))}
+          {(postsQuery.data ?? []).length >= pageSize && (
+            <div className="flex justify-center pt-2">
+              <Button variant="outline" size="sm" onClick={() => setPageSize((prev) => prev + 25)}>
+                Load more posts
+              </Button>
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       <PostReactionsDialog
         postId={reactionsModalPostId}

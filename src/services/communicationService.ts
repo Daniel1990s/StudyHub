@@ -368,3 +368,7 @@ export async function callGenerateLiveKitToken(
 export async function callEndMeeting(meetingId: string) {
   return callApi('/api/meetings', { action: 'endMeeting', meetingId });
 }
+
+export async function callDeleteMeeting(meetingId: string) {
+  return callApi('/api/meetings', { action: 'deleteMeeting', meetingId });
+}

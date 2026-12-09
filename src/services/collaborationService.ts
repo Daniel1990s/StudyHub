@@ -94,6 +94,7 @@ export async function callCreateProject(data: {
   category: string;
   subject: string;
   visibility: 'private' | 'school' | 'global';
+  schoolId?: string;
   requiredSkills?: string[];
   deadline?: string;
 }): Promise<string> {
@@ -252,6 +253,25 @@ export async function joinStudyGroup(group: StudyGroup, user: UserProfile) {
   return status;
 }
 
+export async function leaveStudyGroup(groupId: string, uid: string, wasActive = true) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'studyGroups', groupId, 'members', uid));
+  if (wasActive) {
+    await updateDoc(doc(db, 'studyGroups', groupId), { memberCount: increment(-1) });
+  }
+}
+
+export async function fetchStudyGroupMembers(
+  groupId: string
+): Promise<Array<{ id: string; userId: string; fullName?: string; photoURL?: string; role: string; status: string }>> {
+  const db = requireDb();
+  const snap = await getDocs(collection(db, 'studyGroups', groupId, 'members'));
+  return snap.docs.map((d) => ({
+    id: d.id,
+    ...(d.data() as { userId: string; fullName?: string; photoURL?: string; role: string; status: string }),
+  }));
+}
+
 // Learning Resources
 export async function fetchResources(schoolId?: string, role?: string): Promise<LearningResource[]> {
   const db = requireDb();
@@ -305,6 +325,7 @@ export async function uploadLearningResource(params: {
   subject: string;
   grade?: string;
   topic?: string;
+  schoolId?: string;
   visibility: 'global' | 'school' | 'project' | 'study_group';
   file: File;
 }) {
@@ -322,7 +343,7 @@ export async function uploadLearningResource(params: {
     subject: params.subject,
     grade: params.grade ?? '',
     topic: params.topic ?? '',
-    schoolId: params.uploader.schoolId ?? null,
+    schoolId: params.schoolId ?? params.uploader.schoolId ?? null,
     fileName: params.file.name,
     storagePath: uploaded.storagePath,
     contentType: params.file.type || 'application/octet-stream',

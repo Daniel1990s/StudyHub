@@ -192,6 +192,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ ok: true });
     }
 
+    if (action === 'deleteMeeting') {
+      if (caller.role !== 'super_admin') {
+        throw new ApiError(403, 'Only Super Admin can delete meetings.');
+      }
+      const { meetingId } = meetingIdSchema.parse(payload);
+      const ref = db.collection('meetings').doc(meetingId);
+      const snap = await ref.get();
+      if (!snap.exists) throw new ApiError(404, 'Meeting not found.');
+      await ref.delete();
+      return res.json({ ok: true });
+    }
+
     throw new ApiError(400, 'Unknown action.');
   } catch (err) {
     return handleApiError(res, err);

@@ -15,7 +15,14 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PostFeedWidget } from '@/features/posts/PostFeedWidget';
-import { createStudyGroup, fetchStudyGroups, joinStudyGroup } from '@/services/collaborationService';
+import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
+import {
+  createStudyGroup,
+  fetchStudyGroupMembers,
+  fetchStudyGroups,
+  joinStudyGroup,
+  leaveStudyGroup,
+} from '@/services/collaborationService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { StudyGroup } from '@/types';
 
@@ -23,11 +30,13 @@ export function StudyGroupsPage() {
   const { profile, role } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [selectedGroup, setSelectedGroup] = useState<StudyGroup | null>(null);
   const [open, setOpen] = useState(false);
 
   const [name, setName] = useState('');
   const [subject, setSubject] = useState('');
+  const [category, setCategory] = useState<string>(ETHIOPIAN_DEPARTMENTS[0]);
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [creating, setCreating] = useState(false);
@@ -35,6 +44,12 @@ export function StudyGroupsPage() {
   const groupsQuery = useQuery({
     queryKey: ['study-groups', profile?.schoolId, role],
     queryFn: () => fetchStudyGroups(profile?.schoolId, role),
+  });
+
+  const groupMembersQuery = useQuery({
+    queryKey: ['study-group-members', selectedGroup?.id],
+    queryFn: () => fetchStudyGroupMembers(selectedGroup!.id),
+    enabled: Boolean(selectedGroup?.id),
   });
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -46,6 +61,7 @@ export function StudyGroupsPage() {
         owner: profile,
         name: name.trim(),
         subject: subject.trim(),
+        category,
         description: description.trim(),
         visibility,
       });
@@ -73,12 +89,26 @@ export function StudyGroupsPage() {
     }
   };
 
+  const handleLeave = async (group: StudyGroup) => {
+    if (!profile) return;
+    const isActive = groupMembersQuery.data?.some((m) => m.userId === profile.uid && m.status === 'active') ?? true;
+    try {
+      await leaveStudyGroup(group.id, profile.uid, isActive);
+      toast.success(`Left ${group.name}.`);
+      void qc.invalidateQueries({ queryKey: ['study-groups'] });
+      void qc.invalidateQueries({ queryKey: ['study-group-members', group.id] });
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
   const filtered = (groupsQuery.data ?? []).filter((g) => {
     const matchesSearch =
       !search.trim() ||
       g.name.toLowerCase().includes(search.toLowerCase()) ||
       g.subject.toLowerCase().includes(search.toLowerCase());
-    if (!matchesSearch) return false;
+    const matchesCat = categoryFilter === 'all' || (g.category ?? '') === categoryFilter;
+    if (!matchesSearch || !matchesCat) return false;
     if (g.visibility === 'public') return true;
     return role === 'super_admin' || g.ownerId === profile?.uid;
   });
@@ -116,6 +146,16 @@ export function StudyGroupsPage() {
                       <Input id="sgSub" value={subject} onChange={(e) => setSubject(e.target.value)} required />
                     </div>
                     <div className="space-y-1.5">
+                      <Label htmlFor="sgCat">Category / Department</Label>
+                      <Select id="sgCat" value={category} onChange={(e) => setCategory(e.target.value)}>
+                        {ETHIOPIAN_DEPARTMENTS.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
                       <Label htmlFor="sgVis">Privacy</Label>
                       <Select
                         id="sgVis"
@@ -146,24 +186,65 @@ export function StudyGroupsPage() {
           )}
         </div>
 
-        <Input
-          placeholder="Search study groups by name or subject..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-sm"
-        />
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Input
+            placeholder="Search study groups by name or subject..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="sm:max-w-sm"
+          />
+          <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sm:max-w-xs">
+            <option value="all">All categories</option>
+            {ETHIOPIAN_DEPARTMENTS.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </Select>
+        </div>
 
         {selectedGroup ? (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold">{selectedGroup.name}</h2>
-                <p className="text-sm text-muted-foreground">{selectedGroup.description}</p>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl font-bold">{selectedGroup.name}</h2>
+                  {selectedGroup.category && <Badge variant="secondary">{selectedGroup.category}</Badge>}
+                  <Badge variant="outline">{selectedGroup.subject}</Badge>
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">{selectedGroup.description}</p>
               </div>
-              <Button variant="outline" onClick={() => setSelectedGroup(null)}>
-                All Groups
-              </Button>
+              <div className="flex items-center gap-2">
+                {selectedGroup.ownerId !== profile?.uid && (
+                  groupMembersQuery.data?.some((m) => m.userId === profile?.uid) ? (
+                    <Button size="sm" variant="destructive" onClick={() => void handleLeave(selectedGroup)}>
+                      Leave Group
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => void handleJoin(selectedGroup)}>
+                      Join Group
+                    </Button>
+                  )
+                )}
+                <Button variant="outline" onClick={() => setSelectedGroup(null)}>
+                  All Groups
+                </Button>
+              </div>
             </div>
+            {(groupMembersQuery.data ?? []).length > 0 && (
+              <Card>
+                <CardHeader className="py-3">
+                  <CardTitle className="text-sm">Members ({groupMembersQuery.data?.length ?? 0})</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-wrap gap-2 pt-0">
+                  {(groupMembersQuery.data ?? []).map((m) => (
+                    <Badge key={m.id} variant={m.role === 'owner' ? 'default' : 'secondary'}>
+                      {m.fullName || m.userId} {m.role === 'owner' ? '(Owner)' : ''}
+                    </Badge>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
             <PostFeedWidget visibility="study_group" groupId={selectedGroup.id} title="Group Discussions" />
           </div>
         ) : filtered.length === 0 ? (

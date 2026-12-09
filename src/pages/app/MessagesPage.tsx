@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
@@ -84,6 +84,11 @@ export function MessagesPage() {
     return saved === 'top' || saved === 'right' || saved === 'bottom' || saved === 'left' ? saved : 'left';
   });
   const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min') === '1');
+  const [hoverExpanded, setHoverExpanded] = useState(false);
+  const [hasNewBelow, setHasNewBelow] = useState(false);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const isAtBottomRef = useRef(true);
 
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupTitle, setGroupTitle] = useState('');
@@ -207,6 +212,17 @@ export function MessagesPage() {
     }
   }, [activeId, messages, profile?.uid]);
 
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const lastMsg = messages[messages.length - 1];
+    if (isAtBottomRef.current || lastMsg?.senderId === profile?.uid) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      setHasNewBelow(false);
+    } else {
+      setHasNewBelow(true);
+    }
+  }, [messages, profile?.uid]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !activeId || (!text.trim() && !file)) return;
@@ -316,10 +332,24 @@ export function MessagesPage() {
 
   const isHorizontalDock = dock === 'top' || dock === 'bottom';
 
+  const effectiveMinimized = minimized && !hoverExpanded;
+
   const contactListPanel = (
     <div
-      className={`flex flex-col rounded-xl border border-border bg-card overflow-hidden ${
-        minimized
+      draggable={!isHorizontalDock}
+      onDragEnd={(e) => {
+        if (isHorizontalDock) return;
+        const mid = window.innerWidth / 2;
+        updateDock(e.clientX > mid ? 'right' : 'left');
+      }}
+      onMouseEnter={() => {
+        if (minimized) setHoverExpanded(true);
+      }}
+      onMouseLeave={() => {
+        if (minimized) setHoverExpanded(false);
+      }}
+      className={`flex flex-col rounded-xl border border-border bg-card overflow-hidden transition-all duration-200 ${
+        effectiveMinimized
           ? isHorizontalDock
             ? 'h-auto'
             : 'w-20 shrink-0'
@@ -902,7 +932,17 @@ export function MessagesPage() {
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-secondary/10">
+          <div
+            ref={messagesContainerRef}
+            onScroll={() => {
+              const el = messagesContainerRef.current;
+              if (!el) return;
+              const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+              isAtBottomRef.current = atBottom;
+              if (atBottom) setHasNewBelow(false);
+            }}
+            className="relative flex-1 overflow-y-auto p-4 space-y-2.5 bg-secondary/10"
+          >
             {messages.map((m) => {
               const isMine = m.senderId === profile?.uid;
               return (
@@ -961,7 +1001,24 @@ export function MessagesPage() {
                 </div>
               );
             })}
+            <div ref={messagesEndRef} />
           </div>
+          {hasNewBelow && (
+            <div className="flex justify-center py-1 bg-secondary/20 border-t border-border">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-7 text-xs rounded-full"
+                onClick={() => {
+                  messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+                  setHasNewBelow(false);
+                }}
+              >
+                New Messages ↓
+              </Button>
+            </div>
+          )}
 
           <div className="relative border-t border-border p-3 bg-card">
             {showEmojiPicker && (

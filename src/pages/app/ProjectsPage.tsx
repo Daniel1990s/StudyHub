@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { callCreateProject, fetchVisibleProjects } from '@/services/collaborationService';
+import { fetchAllSchools } from '@/services/adminService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function ProjectsPage() {
@@ -24,6 +25,7 @@ export function ProjectsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [schoolFilter, setSchoolFilter] = useState('all');
   const [open, setOpen] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -31,7 +33,16 @@ export function ProjectsPage() {
   const [category, setCategory] = useState<string>(ETHIOPIAN_DEPARTMENTS[0]);
   const [subject, setSubject] = useState('');
   const [visibility, setVisibility] = useState<'global' | 'school' | 'private'>('global');
+  const [selectedSchoolId, setSelectedSchoolId] = useState('');
+  const [deadline, setDeadline] = useState('');
   const [creating, setCreating] = useState(false);
+
+  const schoolsQuery = useQuery({
+    queryKey: ['all-schools'],
+    queryFn: fetchAllSchools,
+  });
+
+  const schoolNameMap = Object.fromEntries((schoolsQuery.data ?? []).map((s) => [s.id, s.name]));
 
   const projectsQuery = useQuery({
     queryKey: ['projects', profile?.schoolId, profile?.uid, role],
@@ -52,6 +63,8 @@ export function ProjectsPage() {
         category,
         subject: subject.trim(),
         visibility,
+        ...(role === 'super_admin' && selectedSchoolId ? { schoolId: selectedSchoolId } : {}),
+        ...(deadline ? { deadline } : {}),
       });
       toast.success('Project created!');
       setOpen(false);
@@ -72,7 +85,8 @@ export function ProjectsPage() {
       p.title.toLowerCase().includes(search.toLowerCase()) ||
       p.subject.toLowerCase().includes(search.toLowerCase());
     const matchesCat = categoryFilter === 'all' || p.category === categoryFilter;
-    return matchesSearch && matchesCat;
+    const matchesSchool = schoolFilter === 'all' || p.schoolId === schoolFilter;
+    return matchesSearch && matchesCat && matchesSchool;
   });
 
   return (
@@ -136,6 +150,23 @@ export function ProjectsPage() {
                       <option value="private">Private (Invite only)</option>
                     </Select>
                   </div>
+                  {role === 'super_admin' && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="projSchool">University (optional)</Label>
+                      <Select id="projSchool" value={selectedSchoolId} onChange={(e) => setSelectedSchoolId(e.target.value)}>
+                        <option value="">Platform-wide / Default</option>
+                        {(schoolsQuery.data ?? []).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="projDeadline">Deadline (optional)</Label>
+                    <Input id="projDeadline" type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+                  </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="projDesc">Description * (min 10 characters)</Label>
                     <Textarea
@@ -170,6 +201,14 @@ export function ProjectsPage() {
               </option>
             ))}
           </Select>
+          <Select value={schoolFilter} onChange={(e) => setSchoolFilter(e.target.value)} className="sm:max-w-xs">
+            <option value="all">All Universities</option>
+            {(schoolsQuery.data ?? []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
         </div>
 
         {filtered.length === 0 ? (
@@ -194,6 +233,9 @@ export function ProjectsPage() {
                     </Badge>
                   </div>
                   <CardTitle className="mt-2">{p.title}</CardTitle>
+                  {p.schoolId && schoolNameMap[p.schoolId] && (
+                    <p className="text-[11px] text-primary mt-0.5 truncate">{schoolNameMap[p.schoolId]}</p>
+                  )}
                   <CardDescription className="line-clamp-2">{p.description}</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center justify-between pt-2 border-t border-border">

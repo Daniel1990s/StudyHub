@@ -21,6 +21,7 @@ import {
   uploadLearningResource,
 } from '@/services/collaborationService';
 import { submitReport } from '@/services/communityService';
+import { fetchAllSchools } from '@/services/adminService';
 import { validateResourceFile } from '@/lib/validation/schemas';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
@@ -29,6 +30,7 @@ export function ResourcesPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('all');
   const [open, setOpen] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -36,8 +38,15 @@ export function ResourcesPage() {
   const [subject, setSubject] = useState('');
   const [grade, setGrade] = useState('');
   const [visibility, setVisibility] = useState<'global' | 'school'>('global');
+  const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+
+  const schoolsQuery = useQuery({
+    queryKey: ['all-schools'],
+    queryFn: fetchAllSchools,
+  });
+  const schoolNameMap = Object.fromEntries((schoolsQuery.data ?? []).map((s) => [s.id, s.name]));
 
   const resourcesQuery = useQuery({
     queryKey: ['resources', profile?.schoolId, role],
@@ -61,6 +70,7 @@ export function ResourcesPage() {
         description: description.trim(),
         subject: subject.trim(),
         grade: grade.trim(),
+        ...(role === 'super_admin' && selectedSchoolId ? { schoolId: selectedSchoolId } : {}),
         visibility,
         file,
       });
@@ -84,7 +94,8 @@ export function ResourcesPage() {
       r.title.toLowerCase().includes(search.toLowerCase()) ||
       r.description.toLowerCase().includes(search.toLowerCase());
     const matchesSub = !subjectFilter.trim() || r.subject.toLowerCase().includes(subjectFilter.toLowerCase());
-    return matchesSearch && matchesSub;
+    const matchesSchool = schoolFilter === 'all' || r.schoolId === schoolFilter;
+    return matchesSearch && matchesSub && matchesSchool;
   });
 
   return (
@@ -131,9 +142,22 @@ export function ResourcesPage() {
                     onChange={(e) => setVisibility(e.target.value as 'global' | 'school')}
                   >
                     <option value="global">Global (All universities)</option>
-                    {profile?.schoolId && <option value="school">My University only</option>}
+                    {(profile?.schoolId || role === 'super_admin') && <option value="school">University only</option>}
                   </Select>
                 </div>
+                {role === 'super_admin' && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="resSchool">University (optional)</Label>
+                    <Select id="resSchool" value={selectedSchoolId} onChange={(e) => setSelectedSchoolId(e.target.value)}>
+                      <option value="">Platform-wide / Default</option>
+                      {(schoolsQuery.data ?? []).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="resDesc">Description</Label>
                   <Textarea
@@ -175,6 +199,14 @@ export function ResourcesPage() {
             onChange={(e) => setSubjectFilter(e.target.value)}
             className="sm:max-w-xs"
           />
+          <Select value={schoolFilter} onChange={(e) => setSchoolFilter(e.target.value)} className="sm:max-w-xs">
+            <option value="all">All Universities</option>
+            {(schoolsQuery.data ?? []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
         </div>
 
         {filtered.length === 0 ? (
@@ -203,6 +235,9 @@ export function ResourcesPage() {
                     <span className="truncate">{res.title}</span>
                   </CardTitle>
                   <CardDescription className="line-clamp-2">{res.description}</CardDescription>
+                  {res.schoolId && schoolNameMap[res.schoolId] && (
+                    <p className="text-[11px] text-primary mt-1 truncate">{schoolNameMap[res.schoolId]}</p>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-3 pt-2 border-t border-border">
                   <p className="text-xs text-muted-foreground">

@@ -19,6 +19,7 @@ export function NotificationsPage() {
   const { profile, role } = useAuth();
   const navigate = useNavigate();
   const [items, setItems] = useState<AppNotification[]>([]);
+  const [filter, setFilter] = useState<'all' | 'unread' | 'approvals' | 'messages' | 'tasks' | 'meetings'>('all');
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -70,6 +71,14 @@ export function NotificationsPage() {
   };
 
   const unreadIds = items.filter((n) => !n.read).map((n) => n.id);
+  const filteredItems = items.filter((n) => {
+    if (filter === 'unread') return !n.read;
+    if (filter === 'approvals') return n.targetType === 'admin_approvals' || n.type === 'new_registration' || n.type === 'registration_approved';
+    if (filter === 'messages') return n.targetType === 'conversation' || n.type === 'new_direct_message' || n.type === 'new_group_message';
+    if (filter === 'tasks') return n.targetType === 'project' || n.targetType === 'calendar' || n.type === 'deadline_reminder';
+    if (filter === 'meetings') return n.targetType === 'meeting' || n.type === 'meeting_invitation' || n.type === 'new_meeting';
+    return true;
+  });
 
   return (
     <AppLayout unreadNotifications={unreadIds.length}>
@@ -87,7 +96,29 @@ export function NotificationsPage() {
           )}
         </div>
 
-        {items.length === 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'unread', label: `Unread (${unreadIds.length})` },
+              { id: 'approvals', label: 'Approvals' },
+              { id: 'messages', label: 'Messages' },
+              { id: 'tasks', label: 'Tasks & Deadlines' },
+              { id: 'meetings', label: 'Meetings' },
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.id}
+              size="sm"
+              variant={filter === tab.id ? 'default' : 'outline'}
+              onClick={() => setFilter(tab.id)}
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </div>
+
+        {filteredItems.length === 0 ? (
           <EmptyState
             icon={Bell}
             title="You are all caught up"
@@ -95,19 +126,20 @@ export function NotificationsPage() {
           />
         ) : (
           <div className="space-y-2.5">
-            {items.map((n) => {
+            {filteredItems.map((n) => {
               const target = getNotificationTarget(n);
               return (
                 <Card
                   key={n.id}
                   onClick={() => handleOpenNotification(n)}
                   className={`cursor-pointer transition-colors hover:bg-secondary/40 ${
-                    n.read ? 'opacity-75' : 'border-primary/40'
+                    n.read ? 'opacity-75' : 'border-primary/50 bg-primary/10'
                   }`}
                 >
                   <CardContent className="flex items-start justify-between gap-4 p-4">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
+                        {!n.read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
                         <span className="font-semibold text-sm">{n.title}</span>
                         <Badge variant="outline" className="text-[10px]">
                           {target.label}

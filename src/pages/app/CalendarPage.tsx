@@ -271,8 +271,13 @@ export function CalendarPage() {
                   return (
                     <div
                       key={day.toISOString()}
-                      className={`min-h-[82px] rounded-lg border border-border p-1.5 text-xs ${
-                        isSameMonth(day, currentDate) ? 'bg-card' : 'bg-secondary/30 opacity-50'
+                      onClick={() => setCurrentDate(day)}
+                      className={`min-h-[82px] rounded-lg border p-1.5 text-xs cursor-pointer transition-colors ${
+                        isSameDay(day, currentDate)
+                          ? 'border-primary bg-primary/10'
+                          : isSameMonth(day, currentDate)
+                            ? 'border-border bg-card hover:bg-secondary/40'
+                            : 'border-border bg-secondary/30 opacity-50'
                       }`}
                     >
                       <div className="font-medium">{format(day, 'd')}</div>
@@ -297,7 +302,53 @@ export function CalendarPage() {
               </div>
             </CardContent>
           </Card>
-        ) : (
+        ) : null}
+
+        {view === 'month' && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between py-3">
+              <CardTitle className="text-sm">Selected Date: {format(currentDate, 'EEEE, MMM d, yyyy')}</CardTitle>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditingEvent(null);
+                  setTitle('');
+                  setStartAt(`${format(currentDate, 'yyyy-MM-dd')}T09:00`);
+                  setOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add for {format(currentDate, 'MMM d')}
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-2 pt-0">
+              {filteredEvents.filter((ev) => {
+                const d = toDate(ev.startAt as string);
+                return d ? isSameDay(d, currentDate) : false;
+              }).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No events, tasks, or reminders on this date.</p>
+              ) : (
+                filteredEvents
+                  .filter((ev) => {
+                    const d = toDate(ev.startAt as string);
+                    return d ? isSameDay(d, currentDate) : false;
+                  })
+                  .map((ev) => (
+                    <div key={ev.id} className="flex items-center justify-between rounded-lg border border-border p-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold">{ev.title}</p>
+                        <p className="text-muted-foreground">{formatDateTime(ev.startAt)}</p>
+                      </div>
+                      <Badge variant="outline" className="capitalize">{ev.eventType.replace('_', ' ')}</Badge>
+                    </div>
+                  ))
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {view !== 'month' ? (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -347,7 +398,7 @@ export function CalendarPage() {
               )}
             </CardContent>
           </Card>
-        )}
+        ) : null}
       </div>
     </AppLayout>
   );

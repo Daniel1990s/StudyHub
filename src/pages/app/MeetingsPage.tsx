@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { EmptyState } from '@/components/ui/empty-state';
 import {
   callCreateMeeting,
+  callDeleteMeeting,
   callEndMeeting,
   callGenerateLiveKitToken,
   fetchMeetings,
@@ -362,6 +363,24 @@ export function MeetingsPage() {
                       }
                     >
                       End
+                    </Button>
+                  )}
+                  {role === 'super_admin' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      onClick={() => {
+                        if (!window.confirm(`Delete meeting "${m.title}"?`)) return;
+                        void callDeleteMeeting(m.id)
+                          .then(() => {
+                            toast.success('Meeting deleted.');
+                            void qc.invalidateQueries({ queryKey: ['meetings'] });
+                          })
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                    >
+                      Delete
                     </Button>
                   )}
                 </CardContent>

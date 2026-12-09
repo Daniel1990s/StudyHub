@@ -269,20 +269,18 @@ export async function submitReport(params: {
 
 export async function fetchApprovedStudents(schoolIdFilter?: string): Promise<UserProfile[]> {
   const db = requireDb();
-  const constraints = [
-    where('accountStatus', '==', 'approved'),
-    where('allowDiscovery', '==', true),
-  ];
+  const constraints = [where('accountStatus', '==', 'approved')];
   if (schoolIdFilter) {
     constraints.push(where('schoolId', '==', schoolIdFilter));
   }
-  const q = query(collection(db, 'users'), ...constraints, limit(60));
+  const q = query(collection(db, 'users'), ...constraints, limit(150));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => {
-    const data = d.data() as UserProfile;
-    // Strip private email from directory results
-    return { ...data, uid: d.id, email: undefined };
-  });
+  return snap.docs
+    .map((d) => {
+      const data = d.data() as UserProfile;
+      return { ...data, uid: d.id, email: undefined };
+    })
+    .filter((u) => u.allowDiscovery !== false);
 }
 
 export async function updateMyProfile(uid: string, updates: Partial<UserProfile>) {
