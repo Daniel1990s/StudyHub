@@ -5,6 +5,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import {
   Check,
   CheckCheck,
+  GripVertical,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -85,10 +86,13 @@ export function MessagesPage() {
   });
   const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min') !== '0');
   const [hoverExpanded, setHoverExpanded] = useState(false);
+  const [draggingSidebar, setDraggingSidebar] = useState(false);
   const [hasNewBelow, setHasNewBelow] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
+  const initialScrollDoneRef = useRef(false);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupTitle, setGroupTitle] = useState('');
@@ -184,6 +188,9 @@ export function MessagesPage() {
   }, [searchParams, profile, conversations, conversationsLoaded, incomingReqs, outgoingReqs]);
 
   useEffect(() => {
+    isAtBottomRef.current = true;
+    initialScrollDoneRef.current = false;
+    setHasNewBelow(false);
     if (!activeId) {
       setMessages([]);
       return;
@@ -214,6 +221,12 @@ export function MessagesPage() {
 
   useEffect(() => {
     if (messages.length === 0) return;
+    if (!initialScrollDoneRef.current) {
+      initialScrollDoneRef.current = true;
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      setHasNewBelow(false);
+      return;
+    }
     const lastMsg = messages[messages.length - 1];
     if (isAtBottomRef.current || lastMsg?.senderId === profile?.uid) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -334,36 +347,62 @@ export function MessagesPage() {
 
   const effectiveMinimized = minimized && !hoverExpanded;
 
+  const startSidebarDrag = (e: React.PointerEvent) => {
+    if (isHorizontalDock) return;
+    e.preventDefault();
+    setDraggingSidebar(true);
+    const onPointerUp = (upEvent: PointerEvent) => {
+      setDraggingSidebar(false);
+      const mid = window.innerWidth / 2;
+      updateDock(upEvent.clientX > mid ? 'right' : 'left');
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
   const contactListPanel = (
     <div
-      draggable={!isHorizontalDock}
-      onDragEnd={(e) => {
-        if (isHorizontalDock) return;
-        const mid = window.innerWidth / 2;
-        updateDock(e.clientX > mid ? 'right' : 'left');
-      }}
       onMouseEnter={() => {
+        if (hoverCloseTimerRef.current) {
+          clearTimeout(hoverCloseTimerRef.current);
+          hoverCloseTimerRef.current = null;
+        }
         if (minimized) setHoverExpanded(true);
       }}
       onMouseLeave={() => {
-        if (minimized) setHoverExpanded(false);
+        if (!minimized) return;
+        hoverCloseTimerRef.current = setTimeout(() => {
+          setHoverExpanded(false);
+        }, 140);
       }}
-      className={`flex flex-col rounded-xl border border-border bg-card overflow-hidden transition-all duration-200 ${
+      className={`flex flex-col rounded-xl border border-border bg-card overflow-hidden transition-all duration-200 ease-out ${
+        draggingSidebar ? 'ring-2 ring-primary opacity-90 select-none' : ''
+      } ${
         effectiveMinimized
           ? isHorizontalDock
             ? 'h-auto'
             : 'w-20 shrink-0'
           : isHorizontalDock
             ? 'h-64 shrink-0'
-            : 'w-full lg:w-80 xl:w-96 shrink-0'
+            : 'w-full sm:w-72 lg:w-80 xl:w-96 shrink-0'
       }`}
     >
       {/* Top Bar: Search + Group + Dock + Minimize */}
       <div className="border-b border-border p-2.5 space-y-2">
         <div className="flex items-center justify-between gap-1.5">
-          {!minimized && <h1 className="font-semibold text-sm px-1">Messages</h1>}
+          {!isHorizontalDock && (
+            <button
+              type="button"
+              onPointerDown={startSidebarDrag}
+              title="Drag to left or right edge to dock"
+              className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground p-0.5 select-none"
+            >
+              <GripVertical className="h-4 w-4" />
+            </button>
+          )}
+          {!effectiveMinimized && <h1 className="font-semibold text-sm px-1">Messages</h1>}
           <div className="flex items-center gap-1 ml-auto">
-            {!minimized && (
+            {!effectiveMinimized && (
               <>
                 <Button
                   type="button"
@@ -417,7 +456,7 @@ export function MessagesPage() {
             >
               {minimized ? <Maximize2 className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
             </Button>
-            {!minimized && (
+            {!effectiveMinimized && (
               <Dialog open={groupOpen} onOpenChange={setGroupOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" variant="outline" className="h-7 px-2 text-xs">
@@ -498,7 +537,7 @@ export function MessagesPage() {
           </div>
         </div>
 
-        {!minimized && (
+        {!effectiveMinimized && (
           <>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -546,10 +585,10 @@ export function MessagesPage() {
       {/* Contact List / Minimized Strip / Requests / People */}
       <div
         className={`flex-1 overflow-auto ${
-          minimized && isHorizontalDock ? 'flex flex-row items-center gap-2 p-2' : 'divide-y divide-border'
+          effectiveMinimized && isHorizontalDock ? 'flex flex-row items-center gap-2 p-2' : 'divide-y divide-border'
         }`}
       >
-        {minimized ? (
+        {effectiveMinimized ? (
           deduplicatedConversations.map((c) => {
             const meta = resolveConversationMeta(c);
             const unread = profile?.uid ? c.unreadCounts?.[profile.uid] ?? 0 : 0;
@@ -560,7 +599,7 @@ export function MessagesPage() {
                 onClick={() => setActiveId(c.id)}
                 title={meta.displayName}
                 className={`relative flex items-center justify-center p-2.5 transition-colors hover:bg-secondary/60 ${
-                  minimized && !isHorizontalDock ? 'w-full' : 'rounded-lg'
+                  effectiveMinimized && !isHorizontalDock ? 'w-full' : 'rounded-lg'
                 } ${activeId === c.id ? 'bg-primary/15' : ''}`}
               >
                 <Avatar src={meta.photoURL} name={meta.displayName} size="sm" online={meta.online} />
