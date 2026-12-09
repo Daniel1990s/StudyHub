@@ -49,7 +49,8 @@ export function MeetingsPage() {
   const [activeRoomName, setActiveRoomName] = useState<string | null>(null);
   const [activeIsHost, setActiveIsHost] = useState(false);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
-  const [useAltServer, setUseAltServer] = useState(false);
+  const [joiningId, setJoiningId] = useState<string | null>(null);
+  const [videoServer, setVideoServer] = useState<'jitsi' | 'vdo'>('jitsi');
 
   const meetingsQuery = useQuery({
     queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
@@ -96,11 +97,12 @@ export function MeetingsPage() {
     }
   };
 
-  const handleJoin = async (meetingId: string, hostId?: string) => {
+  const handleJoin = async (meetingId: string, hostId?: string, fallbackRoomName?: string) => {
+    setJoiningId(meetingId);
     try {
       const res = await callGenerateLiveKitToken(meetingId);
       void requestMediaPermissions();
-      setActiveRoomName(res.roomName);
+      setActiveRoomName(res.roomName || fallbackRoomName || `studyhub-${meetingId}`);
       setActiveMeetingId(meetingId);
       setActiveIsHost(Boolean(res.isHost || (hostId && hostId === profile?.uid)));
       if (res.provider === 'livekit' && res.token && isLiveKitConfigured) {
@@ -112,7 +114,18 @@ export function MeetingsPage() {
       }
       void qc.invalidateQueries({ queryKey: ['meetings'] });
     } catch (err) {
-      toast.error(getFriendlyErrorMessage(err));
+      if (fallbackRoomName) {
+        toast.warning(`${getFriendlyErrorMessage(err)} Opening fallback meeting room...`);
+        setActiveRoomName(fallbackRoomName);
+        setActiveMeetingId(meetingId);
+        setActiveIsHost(Boolean(hostId && hostId === profile?.uid));
+        setActiveProvider('vdo');
+        setActiveToken(null);
+      } else {
+        toast.error(getFriendlyErrorMessage(err));
+      }
+    } finally {
+      setJoiningId(null);
     }
   };
 
@@ -122,17 +135,17 @@ export function MeetingsPage() {
     setActiveRoomName(null);
     setActiveIsHost(false);
     setActiveMeetingId(null);
-    setUseAltServer(false);
+    setVideoServer('jitsi');
   };
 
-  const getVdoRoomUrl = (roomName: string, isHost: boolean) => {
+  const getEmbedRoomUrl = (roomName: string, isHost: boolean) => {
     const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
-    if (useAltServer) {
-      return `https://meet.ffmuc.net/${cleanRoom}#config.prejoinPageEnabled=false&userInfo.displayName=%22${label}%22`;
+    if (videoServer === 'jitsi') {
+      return `https://meet.ffmuc.net/${cleanRoom}#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName=%22${label}%22`;
     }
     const pushId = encodeURIComponent((profile?.uid || `${Date.now()}`).slice(0, 12));
-    return `https://vdo.ninja/?room=${cleanRoom}&push=${pushId}&label=${label}&webcam&autostart&cleanoutput`;
+    return `https://vdo.ninja/?room=${cleanRoom}&push=${pushId}&label=${label}&cleanoutput`;
   };
 
   return (
@@ -228,6 +241,11 @@ export function MeetingsPage() {
                 connect
                 video
                 audio
+                onError={() => {
+                  toast.warning('LiveKit connection failed; switching to fallback video room.');
+                  setActiveProvider('vdo');
+                  setActiveToken(null);
+                }}
                 onDisconnected={leaveRoom}
               >
                 <VideoConference />
@@ -242,10 +260,14 @@ export function MeetingsPage() {
                 {activeIsHost && <Badge variant="success">Host</Badge>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => setUseAltServer((prev) => !prev)}>
-                  {useAltServer ? 'Use VDO.Ninja' : 'Switch Video Server'}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setVideoServer((prev) => (prev === 'jitsi' ? 'vdo' : 'jitsi'))}
+                >
+                  {videoServer === 'jitsi' ? 'Use VDO.Ninja' : 'Use Jitsi Meet'}
                 </Button>
-                <a href={getVdoRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
+                <a href={getEmbedRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline">
                     <ExternalLink className="h-4 w-4" />
                     Open in Tab
@@ -259,8 +281,9 @@ export function MeetingsPage() {
             </CardHeader>
             <div className="h-[540px] bg-black">
               <iframe
+                key={videoServer}
                 title="Live Meeting"
-                src={getVdoRoomUrl(activeRoomName, activeIsHost)}
+                src={getEmbedRoomUrl(activeRoomName, activeIsHost)}
                 allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *; speaker-selection *"
                 allowFullScreen
                 className="h-full w-full border-0"
@@ -296,8 +319,13 @@ export function MeetingsPage() {
                 </CardHeader>
                 <CardContent className="flex items-center gap-2">
                   {m.status !== 'ended' && (
-                    <Button size="sm" className="flex-1" onClick={() => void handleJoin(m.id, m.hostId)}>
-                      <Video className="h-3.5 w-3.5" />
+                    <Button
+                      size="sm"
+                      className="flex-1"
+                      disabled={joiningId === m.id}
+                      onClick={() => void handleJoin(m.id, m.hostId, m.liveKitRoomName)}
+                    >
+                      {joiningId === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Video className="h-3.5 w-3.5" />}
                       {m.status === 'scheduled' && (m.hostId === profile?.uid || isAdminRole(role))
                         ? 'Start Meeting'
                         : 'Join'}
