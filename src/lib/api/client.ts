@@ -1,4 +1,5 @@
 import { requireAuth } from '@/lib/firebase/config';
+import { calibrateServerClock } from '@/lib/utils/dates';
 
 export async function callApi<TResponse = unknown>(
   endpoint: string,
@@ -18,6 +19,7 @@ export async function callApi<TResponse = unknown>(
     },
     body: JSON.stringify(body),
   });
+  calibrateServerClock(res.headers.get('date'));
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & TResponse;
   if (!res.ok) {

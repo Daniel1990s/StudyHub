@@ -38,6 +38,7 @@ import {
   createConversation,
   fetchApprovedChatDirectory,
   markConversationRead,
+  markMessagesAsSeen,
   respondToChatRequest,
   sendChatMessage,
   sendChatRequest,
@@ -195,6 +196,16 @@ export function MessagesPage() {
       void markConversationRead(activeId, profile.uid).catch(() => null);
     }
   }, [activeId, conversations, profile?.uid]);
+
+  useEffect(() => {
+    if (!activeId || !profile?.uid || messages.length === 0) return;
+    const unseenIds = messages
+      .filter((m) => m.senderId !== profile.uid && !(m.readBy ?? []).includes(profile.uid))
+      .map((m) => m.id);
+    if (unseenIds.length > 0) {
+      void markMessagesAsSeen(activeId, profile.uid, unseenIds).catch(() => null);
+    }
+  }, [activeId, messages, profile?.uid]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -926,7 +937,16 @@ export function MessagesPage() {
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <span>{formatRelativeTime(m.createdAt)}</span>
-                    {isMine && <CheckCheck className="h-3 w-3 text-primary" />}
+                    {isMine &&
+                      ((m.readBy ?? []).some((id) => id !== profile?.uid) ? (
+                        <span title="Seen">
+                          <CheckCheck className="h-3.5 w-3.5 text-primary" />
+                        </span>
+                      ) : (
+                        <span title="Delivered">
+                          <Check className="h-3.5 w-3.5 text-muted-foreground" />
+                        </span>
+                      ))}
                     {isMine && !m.deletedAt && (
                       <button
                         type="button"

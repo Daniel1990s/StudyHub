@@ -1059,7 +1059,10 @@ service cloud.firestore {
           (isParticipant() &&
            resource.data.senderId == request.auth.uid &&
            areImmutableFieldsUnchanged(['senderId', 'conversationId', 'createdAt', 'messageType']) &&
-           isValidMessage())
+           isValidMessage()) ||
+          (isParticipant() &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
+           isValidOptionalList('readBy', 50))
         );
 
         allow delete: if isSuperAdmin();

@@ -6,6 +6,7 @@ import { AuthProvider } from '@/app/providers/AuthProvider';
 import { PublicOnly, RequireApprovedUser, RequireAuth, RequireRole } from '@/app/guards/RouteGuards';
 import { ErrorBoundary } from '@/components/common/error-boundary';
 import { useThemeStore } from '@/stores/themeStore';
+import { initServerClockCalibration } from '@/lib/utils/dates';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const LandingPage = lazy(() => import('@/pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
@@ -85,6 +86,7 @@ export function App() {
   const syncSystemTheme = useThemeStore((s) => s.syncSystemTheme);
 
   useEffect(() => {
+    initServerClockCalibration();
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => syncSystemTheme();
     media.addEventListener('change', handler);

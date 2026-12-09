@@ -259,6 +259,18 @@ export async function markConversationRead(conversationId: string, uid: string) 
   });
 }
 
+export async function markMessagesAsSeen(conversationId: string, uid: string, messageIds: string[]) {
+  if (messageIds.length === 0) return;
+  const db = requireDb();
+  const batch = writeBatch(db);
+  for (const msgId of messageIds.slice(0, 100)) {
+    batch.update(doc(db, 'conversations', conversationId, 'messages', msgId), {
+      readBy: arrayUnion(uid),
+    });
+  }
+  await batch.commit();
+}
+
 export async function softDeleteChatMessage(conversationId: string, messageId: string) {
   const db = requireDb();
   await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {

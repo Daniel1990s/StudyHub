@@ -49,6 +49,7 @@ export function MeetingsPage() {
   const [activeRoomName, setActiveRoomName] = useState<string | null>(null);
   const [activeIsHost, setActiveIsHost] = useState(false);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
+  const [useAltServer, setUseAltServer] = useState(false);
 
   const meetingsQuery = useQuery({
     queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
@@ -65,7 +66,7 @@ export function MeetingsPage() {
         title: title.trim(),
         description: description.trim(),
         scope: role === 'super_admin' ? scope : 'school',
-        scheduledAt,
+        scheduledAt: new Date(scheduledAt).toISOString(),
         duration,
       });
       toast.success('Meeting scheduled and users notified!');
@@ -97,8 +98,8 @@ export function MeetingsPage() {
 
   const handleJoin = async (meetingId: string, hostId?: string) => {
     try {
-      await requestMediaPermissions();
       const res = await callGenerateLiveKitToken(meetingId);
+      void requestMediaPermissions();
       setActiveRoomName(res.roomName);
       setActiveMeetingId(meetingId);
       setActiveIsHost(Boolean(res.isHost || (hostId && hostId === profile?.uid)));
@@ -121,14 +122,17 @@ export function MeetingsPage() {
     setActiveRoomName(null);
     setActiveIsHost(false);
     setActiveMeetingId(null);
+    setUseAltServer(false);
   };
 
   const getVdoRoomUrl = (roomName: string, isHost: boolean) => {
     const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
-    return isHost
-      ? `https://vdo.ninja/?director=${cleanRoom}&label=${label}&webcam&autostart`
-      : `https://vdo.ninja/?room=${cleanRoom}&label=${label}&webcam&autostart`;
+    if (useAltServer) {
+      return `https://meet.ffmuc.net/${cleanRoom}#config.prejoinPageEnabled=false&userInfo.displayName=%22${label}%22`;
+    }
+    const pushId = encodeURIComponent((profile?.uid || `${Date.now()}`).slice(0, 12));
+    return `https://vdo.ninja/?room=${cleanRoom}&push=${pushId}&label=${label}&webcam&autostart&cleanoutput`;
   };
 
   return (
@@ -237,7 +241,10 @@ export function MeetingsPage() {
                 <CardTitle className="text-base">Live Meeting Room</CardTitle>
                 {activeIsHost && <Badge variant="success">Host</Badge>}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setUseAltServer((prev) => !prev)}>
+                  {useAltServer ? 'Use VDO.Ninja' : 'Switch Video Server'}
+                </Button>
                 <a href={getVdoRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline">
                     <ExternalLink className="h-4 w-4" />
