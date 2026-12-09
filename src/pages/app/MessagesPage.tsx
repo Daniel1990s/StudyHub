@@ -381,10 +381,10 @@ export function MessagesPage() {
         effectiveMinimized
           ? isHorizontalDock
             ? 'h-auto'
-            : 'w-20 shrink-0'
+            : 'w-16 sm:w-20 shrink-0'
           : isHorizontalDock
             ? 'h-64 shrink-0'
-            : 'w-full sm:w-72 lg:w-80 xl:w-96 shrink-0'
+            : 'w-64 sm:w-72 lg:w-80 xl:w-96 shrink-0'
       }`}
     >
       {/* Top Bar: Search + Group + Dock + Minimize */}
@@ -1112,14 +1112,14 @@ export function MessagesPage() {
   return (
     <AppLayout>
       <div
-        className={`flex h-[calc(100vh-9rem)] gap-3 ${
+        className={`flex h-[calc(100dvh-9.5rem)] sm:h-[calc(100vh-9rem)] gap-2 sm:gap-3 ${
           dock === 'top'
             ? 'flex-col'
             : dock === 'bottom'
               ? 'flex-col-reverse'
               : dock === 'right'
-                ? 'flex-col lg:flex-row-reverse'
-                : 'flex-col lg:flex-row'
+                ? 'flex-row-reverse'
+                : 'flex-row'
         }`}
       >
         {contactListPanel}
