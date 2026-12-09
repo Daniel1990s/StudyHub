@@ -50,7 +50,7 @@ export function MeetingsPage() {
   const [activeIsHost, setActiveIsHost] = useState(false);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
-  const [videoServer, setVideoServer] = useState<'jitsi' | 'vdo'>('jitsi');
+  const [videoServer, setVideoServer] = useState<'sfu' | 'p2p'>('sfu');
   const fallbackTriggeredRef = useRef(false);
   const connectedRef = useRef(false);
 
@@ -141,17 +141,16 @@ export function MeetingsPage() {
     setActiveRoomName(null);
     setActiveIsHost(false);
     setActiveMeetingId(null);
-    setVideoServer('jitsi');
+    setVideoServer('sfu');
   };
 
   const getEmbedRoomUrl = (roomName: string, isHost: boolean) => {
     const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
-    if (videoServer === 'jitsi') {
-      return `https://meet.ffmuc.net/${cleanRoom}#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName=%22${label}%22`;
+    if (videoServer === 'sfu') {
+      return `https://sfu.mirotalk.com/join?room=${cleanRoom}&name=${label}`;
     }
-    const pushId = encodeURIComponent((profile?.uid || `${Date.now()}`).slice(0, 12));
-    return `https://vdo.ninja/?room=${cleanRoom}&push=${pushId}&label=${label}&cleanoutput`;
+    return `https://p2p.mirotalk.com/join/${cleanRoom}?name=${label}`;
   };
 
   return (
@@ -282,9 +281,9 @@ export function MeetingsPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setVideoServer((prev) => (prev === 'jitsi' ? 'vdo' : 'jitsi'))}
+                  onClick={() => setVideoServer((prev) => (prev === 'sfu' ? 'p2p' : 'sfu'))}
                 >
-                  {videoServer === 'jitsi' ? 'Use VDO.Ninja' : 'Use Jitsi Meet'}
+                  {videoServer === 'sfu' ? 'Switch to P2P Server' : 'Switch to SFU Server'}
                 </Button>
                 <a href={getEmbedRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline">
