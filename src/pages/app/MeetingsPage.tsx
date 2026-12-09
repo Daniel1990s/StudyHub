@@ -165,13 +165,42 @@ export function MeetingsPage() {
             </p>
           </div>
           {isAdminRole(role) && (
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="h-4 w-4" />
-                  Schedule Meeting
-                </Button>
-              </DialogTrigger>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={creating}
+                onClick={async () => {
+                  setCreating(true);
+                  try {
+                    const res = (await callCreateMeeting({
+                      title: `${profile?.fullName || 'Admin'}'s Live Session`,
+                      description: 'Instant hosted meeting',
+                      scope: role === 'super_admin' ? 'global' : 'school',
+                      scheduledAt: new Date().toISOString(),
+                      duration: 60,
+                    })) as { meetingId?: string; roomName?: string };
+                    toast.success('Live meeting hosted!');
+                    void qc.invalidateQueries({ queryKey: ['meetings'] });
+                    if (res?.meetingId) {
+                      void handleJoin(res.meetingId, profile?.uid, res.roomName);
+                    }
+                  } catch (err) {
+                    toast.error(getFriendlyErrorMessage(err));
+                  } finally {
+                    setCreating(false);
+                  }
+                }}
+              >
+                <Video className="h-4 w-4" />
+                Host Meeting
+              </Button>
+              <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger asChild>
+                  <Button>
+                    <Plus className="h-4 w-4" />
+                    Schedule Meeting
+                  </Button>
+                </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Schedule Meeting</DialogTitle>
@@ -228,6 +257,7 @@ export function MeetingsPage() {
                 </form>
               </DialogContent>
             </Dialog>
+            </div>
           )}
         </div>
 

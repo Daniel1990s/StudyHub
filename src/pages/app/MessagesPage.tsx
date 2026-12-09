@@ -84,7 +84,7 @@ export function MessagesPage() {
     const saved = localStorage.getItem('studyhub_msg_dock');
     return saved === 'top' || saved === 'right' || saved === 'bottom' || saved === 'left' ? saved : 'left';
   });
-  const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min') !== '0');
+  const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min_v2') !== '0');
   const [hoverExpanded, setHoverExpanded] = useState(false);
   const [draggingSidebar, setDraggingSidebar] = useState(false);
   const [hasNewBelow, setHasNewBelow] = useState(false);
@@ -121,7 +121,7 @@ export function MessagesPage() {
   const toggleMinimized = () => {
     setMinimized((prev) => {
       const next = !prev;
-      localStorage.setItem('studyhub_msg_min', next ? '1' : '0');
+      localStorage.setItem('studyhub_msg_min_v2', next ? '1' : '0');
       return next;
     });
   };
