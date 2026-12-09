@@ -154,10 +154,16 @@ export async function fetchAdminUsers(schoolId?: string): Promise<UserProfile[]>
   return snap.docs.map((d) => ({ uid: d.id, ...d.data() }) as UserProfile);
 }
 
-export async function fetchAllSchools(): Promise<School[]> {
+export async function fetchAllSchools(role?: string): Promise<School[]> {
   const db = requireDb();
-  const snap = await getDocs(query(collection(db, 'schools'), orderBy('name', 'asc'), limit(100)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as School);
+  const q =
+    role === 'super_admin'
+      ? query(collection(db, 'schools'), orderBy('name', 'asc'), limit(100))
+      : query(collection(db, 'schools'), where('status', '==', 'active'), limit(100));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }) as School)
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 }
 
 export async function fetchReports(schoolId?: string): Promise<ContentReport[]> {

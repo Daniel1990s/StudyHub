@@ -1080,7 +1080,7 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
         request.resource.data.read == true;
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && resource.data.recipientId == request.auth.uid;
     }
 
     // 10. Meetings (Creation & token generation via Cloud Functions only)

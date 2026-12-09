@@ -38,8 +38,8 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(false);
 
   const schoolsQuery = useQuery({
-    queryKey: ['all-schools'],
-    queryFn: fetchAllSchools,
+    queryKey: ['all-schools', role],
+    queryFn: () => fetchAllSchools(role),
   });
 
   const schoolNameMap = Object.fromEntries((schoolsQuery.data ?? []).map((s) => [s.id, s.name]));

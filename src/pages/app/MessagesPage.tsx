@@ -83,7 +83,7 @@ export function MessagesPage() {
     const saved = localStorage.getItem('studyhub_msg_dock');
     return saved === 'top' || saved === 'right' || saved === 'bottom' || saved === 'left' ? saved : 'left';
   });
-  const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min') === '1');
+  const [minimized, setMinimized] = useState<boolean>(() => localStorage.getItem('studyhub_msg_min') !== '0');
   const [hoverExpanded, setHoverExpanded] = useState(false);
   const [hasNewBelow, setHasNewBelow] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);

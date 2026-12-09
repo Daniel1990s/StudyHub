@@ -110,13 +110,14 @@ export async function createCalendarEvent(params: {
 
 export async function updateCalendarEvent(
   eventId: string,
-  updates: { title: string; eventType: CalendarEvent['eventType']; startAt: string }
+  updates: { title: string; eventType: CalendarEvent['eventType']; startAt: string; description?: string }
 ) {
   const db = requireDb();
   await updateDoc(doc(db, 'events', eventId), {
     title: updates.title,
     eventType: updates.eventType,
     startAt: new Date(updates.startAt),
+    ...(updates.description !== undefined ? { description: updates.description } : {}),
   });
 }
 

@@ -64,8 +64,8 @@ export function MySchoolPage() {
   const [uniSearch, setUniSearch] = useState('');
 
   const universitiesQuery = useQuery({
-    queryKey: ['all-universities-select'],
-    queryFn: fetchAllSchools,
+    queryKey: ['all-universities-select', role],
+    queryFn: () => fetchAllSchools(role),
     enabled: role === 'super_admin',
   });
 
@@ -254,8 +254,8 @@ export function ExplorePage() {
     queryFn: () => fetchResources(profile?.schoolId, role),
   });
   const universitiesQuery = useQuery({
-    queryKey: ['explore-universities'],
-    queryFn: fetchAllSchools,
+    queryKey: ['explore-universities', role],
+    queryFn: () => fetchAllSchools(role),
   });
 
   const qLower = search.trim().toLowerCase();

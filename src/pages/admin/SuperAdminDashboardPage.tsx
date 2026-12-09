@@ -74,7 +74,7 @@ export function SuperAdminDashboardPage() {
     refetchInterval: 15_000,
   });
   const usersQuery = useQuery({ queryKey: ['admin-users'], queryFn: () => fetchAdminUsers() });
-  const schoolsQuery = useQuery({ queryKey: ['admin-schools'], queryFn: fetchAllSchools });
+  const schoolsQuery = useQuery({ queryKey: ['admin-schools'], queryFn: () => fetchAllSchools('super_admin') });
   const reportsQuery = useQuery({ queryKey: ['admin-reports'], queryFn: () => fetchReports() });
   const auditQuery = useQuery({ queryKey: ['admin-audit'], queryFn: () => fetchAuditLogs() });
   const settingsQuery = useQuery({ queryKey: ['platform-settings'], queryFn: fetchPlatformSettings });

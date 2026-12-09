@@ -2,6 +2,7 @@ import {
   addDoc,
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -303,6 +304,21 @@ export async function markAllNotificationsRead(ids: string[]) {
   const batch = writeBatch(db);
   for (const id of ids) {
     batch.update(doc(db, 'notifications', id), { read: true });
+  }
+  await batch.commit();
+}
+
+export async function deleteNotification(id: string) {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'notifications', id));
+}
+
+export async function clearAllNotifications(ids: string[]) {
+  if (ids.length === 0) return;
+  const db = requireDb();
+  const batch = writeBatch(db);
+  for (const id of ids.slice(0, 200)) {
+    batch.delete(doc(db, 'notifications', id));
   }
   await batch.commit();
 }

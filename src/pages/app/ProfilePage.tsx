@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Camera, Edit3, Loader2, Save, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -14,12 +15,24 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ACADEMIC_SECTIONS, BATCH_YEARS, ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { updateMyProfile } from '@/services/communityService';
+import { fetchVisibleProjects } from '@/services/collaborationService';
+import { fetchCalendarEvents } from '@/services/productivityService';
 import { uploadFileToStorage } from '@/lib/storage/upload';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
 
 export function ProfilePage() {
   const { profile, role } = useAuth();
+  const projectsQuery = useQuery({
+    queryKey: ['profile-projects-count', profile?.schoolId, profile?.uid, role],
+    enabled: Boolean(profile?.uid),
+    queryFn: () => fetchVisibleProjects(profile?.schoolId, profile?.uid, role),
+  });
+  const eventsQuery = useQuery({
+    queryKey: ['profile-events-count', profile?.schoolId, profile?.uid],
+    enabled: Boolean(profile?.uid),
+    queryFn: () => fetchCalendarEvents(profile?.schoolId, profile?.uid),
+  });
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(profile?.fullName ?? '');
   const [username, setUsername] = useState(profile?.username ?? '');
@@ -232,6 +245,35 @@ export function ProfilePage() {
             )}
           </CardContent>
         </Card>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">Connections</p>
+              <p className="text-2xl font-bold">{(profile?.connectionIds ?? []).length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">Projects</p>
+              <p className="text-2xl font-bold">{(projectsQuery.data ?? []).length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">Events & Reminders</p>
+              <p className="text-2xl font-bold">{(eventsQuery.data ?? []).length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">Skills & Interests</p>
+              <p className="text-2xl font-bold">
+                {(profile?.skills ?? []).length + (profile?.interests ?? []).length}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
 
         <Card>
           <CardHeader>

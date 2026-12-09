@@ -44,9 +44,13 @@ export function CalendarPage() {
 
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [location, setLocation] = useState('');
   const [eventType, setEventType] = useState<CalendarEvent['eventType']>('personal_reminder');
   const [eventScope, setEventScope] = useState<'personal' | 'school' | 'global'>('personal');
   const [startAt, setStartAt] = useState('');
+  const [quickNote, setQuickNote] = useState('');
+  const [quickTask, setQuickTask] = useState('');
 
   useEffect(() => {
     if (editingEvent) return;
@@ -110,6 +114,7 @@ export function CalendarPage() {
           title: title.trim(),
           eventType,
           startAt,
+          description: [location.trim() ? `Location: ${location.trim()}` : '', description.trim()].filter(Boolean).join('\n'),
         });
         toast.success('Event updated.');
       } else {
@@ -123,6 +128,7 @@ export function CalendarPage() {
               : 'personal';
         await createCalendarEvent({
           title: title.trim(),
+          description: [location.trim() ? `Location: ${location.trim()}` : '', description.trim()].filter(Boolean).join('\n'),
           eventType,
           startAt,
           scope: resolvedScope,
@@ -134,6 +140,8 @@ export function CalendarPage() {
       setOpen(false);
       setEditingEvent(null);
       setTitle('');
+      setDescription('');
+      setLocation('');
       void qc.invalidateQueries({ queryKey: ['calendar-events'] });
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
@@ -178,6 +186,16 @@ export function CalendarPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="evTitle">Title</Label>
                   <Input id="evTitle" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="evLoc">Location (optional)</Label>
+                    <Input id="evLoc" placeholder="Room / Link" value={location} onChange={(e) => setLocation(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="evDesc">Description (optional)</Label>
+                    <Input id="evDesc" placeholder="Notes or details" value={description} onChange={(e) => setDescription(e.target.value)} />
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="evType">Type</Label>
@@ -280,7 +298,24 @@ export function CalendarPage() {
                             : 'border-border bg-secondary/30 opacity-50'
                       }`}
                     >
-                      <div className="font-medium">{format(day, 'd')}</div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">{format(day, 'd')}</span>
+                        {dayEvents.length > 0 && (
+                          <div className="flex items-center gap-0.5">
+                            {dayEvents.slice(0, 4).map((ev) => {
+                              const desc = ev.description ?? '';
+                              const dotColor = desc.startsWith('[TASK:')
+                                ? 'bg-emerald-500'
+                                : desc.startsWith('[NOTE]')
+                                  ? 'bg-amber-500'
+                                  : ev.eventType === 'personal_reminder'
+                                    ? 'bg-rose-500'
+                                    : 'bg-primary';
+                              return <span key={ev.id} className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />;
+                            })}
+                          </div>
+                        )}
+                      </div>
                       <div className="mt-1 space-y-1">
                         {dayEvents.slice(0, 2).map((ev) => (
                           <button
@@ -300,6 +335,12 @@ export function CalendarPage() {
                   );
                 })}
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" /> Event</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Task</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" /> Note</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-500" /> Reminder</span>
+              </div>
             </CardContent>
           </Card>
         ) : null}
@@ -314,35 +355,138 @@ export function CalendarPage() {
                 onClick={() => {
                   setEditingEvent(null);
                   setTitle('');
+                  setDescription('');
+                  setLocation('');
                   setStartAt(`${format(currentDate, 'yyyy-MM-dd')}T09:00`);
                   setOpen(true);
                 }}
               >
                 <Plus className="h-3.5 w-3.5" />
-                Add for {format(currentDate, 'MMM d')}
+                Add Event for {format(currentDate, 'MMM d')}
               </Button>
             </CardHeader>
-            <CardContent className="space-y-2 pt-0">
+            <CardContent className="space-y-4 pt-0">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!profile || !quickNote.trim()) return;
+                    await createCalendarEvent({
+                      title: quickNote.trim(),
+                      description: '[NOTE]',
+                      eventType: 'personal_reminder',
+                      startAt: `${format(currentDate, 'yyyy-MM-dd')}T09:00`,
+                      scope: 'personal',
+                      schoolId: profile.schoolId,
+                      createdBy: profile.uid,
+                    });
+                    setQuickNote('');
+                    toast.success('Note saved for date.');
+                    void qc.invalidateQueries({ queryKey: ['calendar-events'] });
+                  }}
+                  className="flex gap-2"
+                >
+                  <Input
+                    value={quickNote}
+                    onChange={(e) => setQuickNote(e.target.value)}
+                    placeholder={`Add note for ${format(currentDate, 'MMM d')}...`}
+                    className="h-8 text-xs"
+                  />
+                  <Button type="submit" size="sm" variant="secondary" className="h-8 text-xs">
+                    Save Note
+                  </Button>
+                </form>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!profile || !quickTask.trim()) return;
+                    await createCalendarEvent({
+                      title: quickTask.trim(),
+                      description: '[TASK:todo]',
+                      eventType: 'personal_reminder',
+                      startAt: `${format(currentDate, 'yyyy-MM-dd')}T10:00`,
+                      scope: 'personal',
+                      schoolId: profile.schoolId,
+                      createdBy: profile.uid,
+                    });
+                    setQuickTask('');
+                    toast.success('Task added.');
+                    void qc.invalidateQueries({ queryKey: ['calendar-events'] });
+                  }}
+                  className="flex gap-2"
+                >
+                  <Input
+                    value={quickTask}
+                    onChange={(e) => setQuickTask(e.target.value)}
+                    placeholder={`Add task for ${format(currentDate, 'MMM d')}...`}
+                    className="h-8 text-xs"
+                  />
+                  <Button type="submit" size="sm" variant="secondary" className="h-8 text-xs">
+                    Add Task
+                  </Button>
+                </form>
+              </div>
+
               {filteredEvents.filter((ev) => {
                 const d = toDate(ev.startAt as string);
                 return d ? isSameDay(d, currentDate) : false;
               }).length === 0 ? (
-                <p className="text-xs text-muted-foreground">No events, tasks, or reminders on this date.</p>
+                <p className="text-xs text-muted-foreground">No events, notes, tasks, or reminders on this date.</p>
               ) : (
                 filteredEvents
                   .filter((ev) => {
                     const d = toDate(ev.startAt as string);
                     return d ? isSameDay(d, currentDate) : false;
                   })
-                  .map((ev) => (
-                    <div key={ev.id} className="flex items-center justify-between rounded-lg border border-border p-2.5 text-xs">
-                      <div>
-                        <p className="font-semibold">{ev.title}</p>
-                        <p className="text-muted-foreground">{formatDateTime(ev.startAt)}</p>
+                  .map((ev) => {
+                    const desc = ev.description ?? '';
+                    const isTask = desc.startsWith('[TASK:');
+                    const isDone = desc.startsWith('[TASK:done]');
+                    const isNote = desc.startsWith('[NOTE]');
+                    return (
+                      <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5 text-xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {isTask && canManageEvent(ev) && (
+                            <input
+                              type="checkbox"
+                              checked={isDone}
+                              onChange={() => {
+                                const iso = toDateTimeLocal(ev.startAt) || `${format(currentDate, 'yyyy-MM-dd')}T10:00`;
+                                void updateCalendarEvent(ev.id, {
+                                  title: ev.title,
+                                  eventType: ev.eventType,
+                                  startAt: iso,
+                                  description: isDone ? '[TASK:todo]' : '[TASK:done]',
+                                }).then(() => void qc.invalidateQueries({ queryKey: ['calendar-events'] }));
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className={`font-semibold truncate ${isDone ? 'line-through text-muted-foreground' : ''}`}>
+                              {ev.title}
+                            </p>
+                            <p className="text-muted-foreground">{formatDateTime(ev.startAt)}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Badge variant="outline" className="capitalize">
+                            {isTask ? (isDone ? 'Done' : 'Task') : isNote ? 'Note' : ev.eventType.replace('_', ' ')}
+                          </Badge>
+                          {canManageEvent(ev) && (
+                            <>
+                              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(ev)}>
+                                <Pencil className="h-3 w-3" />
+                              </Button>
+                              <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => void handleDelete(ev.id)}>
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <Badge variant="outline" className="capitalize">{ev.eventType.replace('_', ' ')}</Badge>
-                    </div>
-                  ))
+                    );
+                  })
               )}
             </CardContent>
           </Card>

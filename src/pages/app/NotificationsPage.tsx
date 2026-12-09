@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bell, CheckCheck, Settings, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { Card, CardContent } from '@/components/ui/card';
@@ -8,11 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
+  clearAllNotifications,
+  deleteNotification,
   markAllNotificationsRead,
   markNotificationRead,
   subscribeToNotifications,
 } from '@/services/communicationService';
 import { formatRelativeTime } from '@/lib/utils/dates';
+import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { AppNotification } from '@/types';
 
 export function NotificationsPage() {
@@ -83,17 +87,40 @@ export function NotificationsPage() {
   return (
     <AppLayout unreadNotifications={unreadIds.length}>
       <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
             <p className="text-sm text-muted-foreground">Stay updated on approvals, messages, tasks, and meetings.</p>
           </div>
-          {unreadIds.length > 0 && (
-            <Button variant="outline" size="sm" onClick={() => void markAllNotificationsRead(unreadIds)}>
-              <CheckCheck className="h-4 w-4" />
-              Mark all read
+          <div className="flex flex-wrap items-center gap-2">
+            {unreadIds.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => void markAllNotificationsRead(unreadIds)}>
+                <CheckCheck className="h-4 w-4" />
+                Mark all read
+              </Button>
+            )}
+            {items.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (!window.confirm('Clear all notifications?')) return;
+                  void clearAllNotifications(items.map((n) => n.id))
+                    .then(() => toast.success('Notifications cleared.'))
+                    .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear all
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/app/settings">
+                <Settings className="h-4 w-4" />
+                Settings
+              </Link>
             </Button>
-          )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -149,18 +176,31 @@ export function NotificationsPage() {
                       <p className="text-sm text-muted-foreground">{n.body}</p>
                       <p className="text-xs text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
                     </div>
-                    {!n.read && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {!n.read && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void markNotificationRead(n.id);
+                          }}
+                        >
+                          Mark read
+                        </Button>
+                      )}
                       <Button
-                        size="sm"
+                        size="icon"
                         variant="ghost"
+                        aria-label="Delete notification"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void markNotificationRead(n.id);
+                          void deleteNotification(n.id).catch((err) => toast.error(getFriendlyErrorMessage(err)));
                         }}
                       >
-                        Mark read
+                        <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
                       </Button>
-                    )}
+                    </div>
                   </CardContent>
                 </Card>
               );

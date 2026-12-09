@@ -94,6 +94,192 @@
     --border: 255 24% 24%;
     --input: 255 24% 24%;
   }
+
+  /* 15 Platform Themes */
+  .theme-purple_dark {
+    --background: 263 45% 8%;
+    --card: 263 40% 14%;
+    --popover: 263 42% 11%;
+    --primary: 270 85% 65%;
+    --accent: 290 75% 60%;
+    --secondary: 263 36% 18%;
+    --muted: 263 32% 20%;
+    --border: 263 30% 25%;
+    --input: 263 30% 25%;
+  }
+
+  .theme-midnight_blue {
+    --background: 222 65% 5%;
+    --card: 222 52% 10%;
+    --popover: 222 55% 8%;
+    --primary: 217 91% 60%;
+    --accent: 199 89% 55%;
+    --secondary: 222 44% 14%;
+    --muted: 222 38% 17%;
+    --border: 222 34% 22%;
+    --input: 222 34% 22%;
+  }
+
+  .theme-dark_indigo {
+    --background: 230 48% 8%;
+    --card: 230 42% 14%;
+    --popover: 230 44% 11%;
+    --primary: 239 84% 67%;
+    --accent: 255 82% 66%;
+    --secondary: 230 38% 17%;
+    --muted: 230 34% 20%;
+    --border: 230 30% 25%;
+    --input: 230 30% 25%;
+  }
+
+  .theme-emerald_night {
+    --background: 160 42% 6%;
+    --card: 160 36% 11%;
+    --popover: 160 38% 9%;
+    --primary: 158 76% 45%;
+    --accent: 172 72% 45%;
+    --secondary: 160 32% 15%;
+    --muted: 160 28% 18%;
+    --border: 160 26% 23%;
+    --input: 160 26% 23%;
+  }
+
+  .theme-cyberpunk {
+    --background: 275 55% 6%;
+    --card: 275 45% 11%;
+    --popover: 275 48% 9%;
+    --primary: 322 95% 60%;
+    --accent: 185 95% 50%;
+    --secondary: 275 38% 16%;
+    --muted: 275 32% 19%;
+    --border: 322 55% 28%;
+    --input: 322 55% 28%;
+  }
+
+  .theme-ocean_deep {
+    --background: 205 58% 7%;
+    --card: 204 48% 13%;
+    --popover: 204 50% 10%;
+    --primary: 196 92% 52%;
+    --accent: 212 90% 58%;
+    --secondary: 204 42% 16%;
+    --muted: 204 36% 19%;
+    --border: 204 34% 24%;
+    --input: 204 34% 24%;
+  }
+
+  .theme-violet_galaxy {
+    --background: 256 50% 7%;
+    --card: 256 42% 13%;
+    --popover: 256 44% 10%;
+    --primary: 265 88% 66%;
+    --accent: 295 82% 62%;
+    --secondary: 256 36% 17%;
+    --muted: 256 30% 20%;
+    --border: 256 30% 26%;
+    --input: 256 30% 26%;
+  }
+
+  .theme-graphite {
+    --background: 220 12% 9%;
+    --card: 220 10% 14%;
+    --popover: 220 11% 12%;
+    --primary: 210 20% 70%;
+    --accent: 215 25% 60%;
+    --secondary: 220 9% 18%;
+    --muted: 220 8% 21%;
+    --border: 220 8% 26%;
+    --input: 220 8% 26%;
+  }
+
+  .theme-burgundy {
+    --background: 345 42% 8%;
+    --card: 345 36% 13%;
+    --popover: 345 38% 11%;
+    --primary: 346 78% 58%;
+    --accent: 12 82% 60%;
+    --secondary: 345 30% 17%;
+    --muted: 345 26% 20%;
+    --border: 345 26% 26%;
+    --input: 345 26% 26%;
+  }
+
+  .theme-pure_white {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 99%;
+    --card-foreground: 222 47% 11%;
+    --primary: 243 75% 59%;
+    --secondary: 220 14% 96%;
+    --muted: 220 14% 94%;
+    --border: 220 13% 90%;
+    --input: 220 13% 90%;
+  }
+
+  .theme-lavender_mist {
+    --background: 265 60% 97%;
+    --foreground: 265 45% 15%;
+    --card: 265 50% 99%;
+    --card-foreground: 265 45% 15%;
+    --primary: 268 78% 58%;
+    --accent: 285 72% 55%;
+    --secondary: 265 40% 93%;
+    --muted: 265 35% 91%;
+    --border: 265 30% 87%;
+    --input: 265 30% 87%;
+  }
+
+  .theme-mint_fresh {
+    --background: 156 50% 97%;
+    --foreground: 160 45% 12%;
+    --card: 156 40% 99%;
+    --card-foreground: 160 45% 12%;
+    --primary: 158 72% 38%;
+    --accent: 172 68% 40%;
+    --secondary: 156 35% 93%;
+    --muted: 156 30% 90%;
+    --border: 156 26% 86%;
+    --input: 156 26% 86%;
+  }
+
+  .theme-rose_blush {
+    --background: 348 60% 97%;
+    --foreground: 345 45% 15%;
+    --card: 348 50% 99%;
+    --card-foreground: 345 45% 15%;
+    --primary: 346 78% 54%;
+    --accent: 330 75% 58%;
+    --secondary: 348 40% 93%;
+    --muted: 348 32% 91%;
+    --border: 348 28% 87%;
+    --input: 348 28% 87%;
+  }
+
+  .theme-gold_luxury {
+    --background: 42 45% 96%;
+    --foreground: 32 45% 12%;
+    --card: 42 40% 99%;
+    --card-foreground: 32 45% 12%;
+    --primary: 38 88% 44%;
+    --accent: 28 84% 48%;
+    --secondary: 42 35% 92%;
+    --muted: 42 30% 89%;
+    --border: 42 26% 84%;
+    --input: 42 26% 84%;
+  }
+
+  .theme-silver_cloud {
+    --background: 215 25% 95%;
+    --foreground: 220 30% 15%;
+    --card: 215 20% 98%;
+    --card-foreground: 220 30% 15%;
+    --primary: 221 75% 52%;
+    --accent: 210 70% 50%;
+    --secondary: 215 20% 90%;
+    --muted: 215 18% 88%;
+    --border: 215 16% 83%;
+    --input: 215 16% 83%;
+  }
 }
 
 @layer base {
