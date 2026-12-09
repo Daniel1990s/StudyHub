@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LiveKitRoom, VideoConference } from '@livekit/components-react';
 import '@livekit/components-styles';
@@ -51,6 +51,7 @@ export function MeetingsPage() {
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [videoServer, setVideoServer] = useState<'jitsi' | 'vdo'>('jitsi');
+  const fallbackTriggeredRef = useRef(false);
 
   const meetingsQuery = useQuery({
     queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
@@ -99,6 +100,7 @@ export function MeetingsPage() {
 
   const handleJoin = async (meetingId: string, hostId?: string, fallbackRoomName?: string) => {
     setJoiningId(meetingId);
+    fallbackTriggeredRef.current = false;
     try {
       const res = await callGenerateLiveKitToken(meetingId);
       void requestMediaPermissions();
@@ -130,6 +132,7 @@ export function MeetingsPage() {
   };
 
   const leaveRoom = () => {
+    fallbackTriggeredRef.current = false;
     setActiveToken(null);
     setActiveProvider(null);
     setActiveRoomName(null);
@@ -242,11 +245,16 @@ export function MeetingsPage() {
                 video
                 audio
                 onError={() => {
-                  toast.warning('LiveKit connection failed; switching to fallback video room.');
+                  fallbackTriggeredRef.current = true;
+                  toast.info('LiveKit unavailable; opening video room...');
                   setActiveProvider('vdo');
                   setActiveToken(null);
                 }}
-                onDisconnected={leaveRoom}
+                onDisconnected={() => {
+                  if (!fallbackTriggeredRef.current) {
+                    leaveRoom();
+                  }
+                }}
               >
                 <VideoConference />
               </LiveKitRoom>
