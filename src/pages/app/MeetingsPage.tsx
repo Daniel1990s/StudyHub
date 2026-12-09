@@ -52,6 +52,7 @@ export function MeetingsPage() {
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [videoServer, setVideoServer] = useState<'jitsi' | 'vdo'>('jitsi');
   const fallbackTriggeredRef = useRef(false);
+  const connectedRef = useRef(false);
 
   const meetingsQuery = useQuery({
     queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
@@ -101,6 +102,7 @@ export function MeetingsPage() {
   const handleJoin = async (meetingId: string, hostId?: string, fallbackRoomName?: string) => {
     setJoiningId(meetingId);
     fallbackTriggeredRef.current = false;
+    connectedRef.current = false;
     try {
       const res = await callGenerateLiveKitToken(meetingId);
       void requestMediaPermissions();
@@ -133,6 +135,7 @@ export function MeetingsPage() {
 
   const leaveRoom = () => {
     fallbackTriggeredRef.current = false;
+    connectedRef.current = false;
     setActiveToken(null);
     setActiveProvider(null);
     setActiveRoomName(null);
@@ -244,15 +247,23 @@ export function MeetingsPage() {
                 connect
                 video
                 audio
+                onConnected={() => {
+                  connectedRef.current = true;
+                }}
                 onError={() => {
                   fallbackTriggeredRef.current = true;
                   toast.info('LiveKit unavailable; opening video room...');
                   setActiveProvider('vdo');
                   setActiveToken(null);
+                  setActiveRoomName((prev) => prev || (activeMeetingId ? `studyhub-${activeMeetingId}` : 'studyhub-room'));
                 }}
                 onDisconnected={() => {
-                  if (!fallbackTriggeredRef.current) {
+                  if (connectedRef.current && !fallbackTriggeredRef.current) {
                     leaveRoom();
+                  } else if (!fallbackTriggeredRef.current) {
+                    fallbackTriggeredRef.current = true;
+                    setActiveProvider('vdo');
+                    setActiveToken(null);
                   }
                 }}
               >
