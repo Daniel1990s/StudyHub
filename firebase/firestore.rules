@@ -1237,6 +1237,7 @@ service cloud.firestore {
         request.resource.data.fromUid == request.auth.uid &&
         request.resource.data.toUid is string &&
         request.resource.data.toUid != request.auth.uid &&
+        requestId == request.auth.uid + '_' + request.resource.data.toUid &&
         request.resource.data.status == 'pending' &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp;
@@ -1247,9 +1248,12 @@ service cloud.firestore {
         request.resource.data.updatedAt is timestamp && (
           (resource.data.toUid == request.auth.uid &&
            resource.data.status == 'pending' &&
-           request.resource.data.status in ['accepted', 'rejected']) ||
+           request.resource.data.status in ['accepted', 'declined', 'rejected']) ||
           (resource.data.fromUid == request.auth.uid &&
-           resource.data.status == 'rejected' &&
+           resource.data.status == 'pending' &&
+           request.resource.data.status == 'canceled') ||
+          (resource.data.fromUid == request.auth.uid &&
+           resource.data.status in ['declined', 'canceled', 'rejected'] &&
            request.resource.data.status == 'pending')
         );
 

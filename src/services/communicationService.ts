@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -201,31 +202,155 @@ export function subscribeToOutgoingChatRequests(uid: string, onData: (items: Cha
   });
 }
 
+export function validateChatRequestSend(params: {
+  senderUid: string;
+  recipientUid: string;
+  existingOutgoingStatus?: ChatRequest['status'] | null;
+  existingIncomingStatus?: ChatRequest['status'] | null;
+}): { allowed: boolean; reason?: string } {
+  if (!params.senderUid || !params.recipientUid || params.senderUid === params.recipientUid) {
+    return { allowed: false, reason: 'You cannot send a chat request to yourself.' };
+  }
+  if (params.existingOutgoingStatus === 'pending') {
+    return { allowed: false, reason: 'A chat request is already pending for this user.' };
+  }
+  if (params.existingOutgoingStatus === 'accepted') {
+    return { allowed: false, reason: 'This chat request has already been accepted.' };
+  }
+  if (params.existingIncomingStatus === 'pending') {
+    return { allowed: false, reason: 'This user has already sent you a chat request. Check your incoming requests.' };
+  }
+  return { allowed: true };
+}
+
+export function validateChatRequestCancel(params: {
+  callerUid: string;
+  fromUid: string;
+  currentStatus: ChatRequest['status'];
+}): { allowed: boolean; reason?: string } {
+  if (params.callerUid !== params.fromUid) {
+    return { allowed: false, reason: 'Only the sender can cancel this chat request.' };
+  }
+  if (params.currentStatus !== 'pending') {
+    return { allowed: false, reason: `Cannot cancel: this request was already ${params.currentStatus}.` };
+  }
+  return { allowed: true };
+}
+
+export function validateChatRequestResponse(params: {
+  callerUid: string;
+  toUid: string;
+  currentStatus: ChatRequest['status'];
+}): { allowed: boolean; reason?: string } {
+  if (params.callerUid !== params.toUid) {
+    return { allowed: false, reason: 'Only the recipient can respond to this chat request.' };
+  }
+  if (params.currentStatus === 'canceled') {
+    return { allowed: false, reason: 'This chat request was canceled by the sender.' };
+  }
+  if (params.currentStatus !== 'pending') {
+    return { allowed: false, reason: `This chat request was already ${params.currentStatus}.` };
+  }
+  return { allowed: true };
+}
+
 export async function sendChatRequest(sender: UserProfile, recipient: UserProfile) {
   const db = requireDb();
   const reqId = `${sender.uid}_${recipient.uid}`;
-  await setDoc(doc(db, 'chatRequests', reqId), {
-    fromUid: sender.uid,
-    fromName: sender.fullName,
-    fromPhotoURL: sender.photoURL ?? '',
-    toUid: recipient.uid,
-    toName: recipient.fullName,
-    toPhotoURL: recipient.photoURL ?? '',
-    status: 'pending',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  const reverseReqId = `${recipient.uid}_${sender.uid}`;
+  const outRef = doc(db, 'chatRequests', reqId);
+  const inRef = doc(db, 'chatRequests', reverseReqId);
+
+  await runTransaction(db, async (tx) => {
+    const [outSnap, inSnap] = await Promise.all([tx.get(outRef), tx.get(inRef)]);
+    const existingOutgoingStatus = outSnap.exists() ? (outSnap.data() as ChatRequest).status : null;
+    const existingIncomingStatus = inSnap.exists() ? (inSnap.data() as ChatRequest).status : null;
+
+    const check = validateChatRequestSend({
+      senderUid: sender.uid,
+      recipientUid: recipient.uid,
+      existingOutgoingStatus,
+      existingIncomingStatus,
+    });
+    if (!check.allowed) {
+      throw new Error(check.reason ?? 'Cannot send chat request.');
+    }
+
+    const payload = {
+      fromUid: sender.uid,
+      fromName: sender.fullName,
+      fromPhotoURL: sender.photoURL ?? '',
+      fromSchoolName: sender.schoolName ?? '',
+      fromGrade: sender.grade ?? '',
+      fromDepartment: sender.department ?? '',
+      fromSection: sender.section ?? '',
+      toUid: recipient.uid,
+      toName: recipient.fullName,
+      toPhotoURL: recipient.photoURL ?? '',
+      status: 'pending' as const,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (outSnap.exists()) {
+      tx.update(outRef, payload);
+    } else {
+      tx.set(outRef, payload);
+    }
+  });
+}
+
+export async function cancelChatRequest(requestId: string, callerUid: string) {
+  const db = requireDb();
+  const reqRef = doc(db, 'chatRequests', requestId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(reqRef);
+    if (!snap.exists()) {
+      throw new Error('Chat request not found.');
+    }
+    const data = snap.data() as ChatRequest;
+    const check = validateChatRequestCancel({
+      callerUid,
+      fromUid: data.fromUid,
+      currentStatus: data.status,
+    });
+    if (!check.allowed) {
+      throw new Error(check.reason ?? 'Cannot cancel chat request.');
+    }
+    tx.update(reqRef, {
+      status: 'canceled',
+      updatedAt: serverTimestamp(),
+    });
   });
 }
 
 export async function respondToChatRequest(
   req: ChatRequest,
-  decision: 'accepted' | 'rejected',
+  decision: 'accepted' | 'declined',
   responder: UserProfile
 ): Promise<string | null> {
   const db = requireDb();
-  await updateDoc(doc(db, 'chatRequests', req.id), {
-    status: decision,
-    updatedAt: serverTimestamp(),
+  const reqRef = doc(db, 'chatRequests', req.id);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(reqRef);
+    if (!snap.exists()) {
+      throw new Error('Chat request not found.');
+    }
+    const data = snap.data() as ChatRequest;
+    const check = validateChatRequestResponse({
+      callerUid: responder.uid,
+      toUid: data.toUid,
+      currentStatus: data.status,
+    });
+    if (!check.allowed) {
+      throw new Error(check.reason ?? 'Cannot respond to chat request.');
+    }
+    tx.update(reqRef, {
+      status: decision,
+      updatedAt: serverTimestamp(),
+    });
   });
 
   if (decision !== 'accepted') return null;

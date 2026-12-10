@@ -37,6 +37,7 @@ export function AppLayout({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [liveUnreadNotifs, setLiveUnreadNotifs] = useState(0);
+  const [livePendingChatReqs, setLivePendingChatReqs] = useState(0);
   const [liveUnreadMessages, setLiveUnreadMessages] = useState(0);
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
   const [unreadNotifDocs, setUnreadNotifDocs] = useState<Array<{ id: string; category: string }>>([]);
@@ -86,9 +87,17 @@ export function AppLayout({
       },
       () => null
     );
+    const unsubChatReqs = onSnapshot(
+      query(collection(db, 'chatRequests'), where('toUid', '==', profile.uid), where('status', '==', 'pending')),
+      (snap) => {
+        setLivePendingChatReqs(snap.size);
+      },
+      () => null
+    );
     return () => {
       unsubNotifs();
       unsubMsgs();
+      unsubChatReqs();
     };
   }, [profile?.uid]);
 
@@ -147,7 +156,7 @@ export function AppLayout({
     return () => unsub();
   }, [role, profile?.schoolId]);
 
-  const effectiveUnreadNotifs = unreadNotifications || liveUnreadNotifs;
+  const effectiveUnreadNotifs = unreadNotifications || (liveUnreadNotifs + livePendingChatReqs);
   const effectiveUnreadMessages = unreadMessages || liveUnreadMessages;
   const hasTopLevelNotification = effectiveUnreadNotifs > 0 || effectiveUnreadMessages > 0 || pendingCount > 0;
 

@@ -256,15 +256,21 @@ export interface Conversation {
   createdAt: unknown;
 }
 
+export type ChatRequestStatus = 'pending' | 'accepted' | 'declined' | 'canceled' | 'rejected';
+
 export interface ChatRequest {
   id: string;
   fromUid: string;
   fromName: string;
   fromPhotoURL?: string;
+  fromSchoolName?: string;
+  fromGrade?: string;
+  fromDepartment?: string;
+  fromSection?: string;
   toUid: string;
   toName: string;
   toPhotoURL?: string;
-  status: 'pending' | 'accepted' | 'rejected';
+  status: ChatRequestStatus;
   createdAt: unknown;
   updatedAt: unknown;
 }

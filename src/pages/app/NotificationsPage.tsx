@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, CheckSquare, Settings, Square, Trash2, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Bell, Check, CheckCheck, CheckSquare, GraduationCap, Loader2, Settings, Square, Trash2, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
+import { Avatar } from '@/components/ui/avatar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -11,19 +13,24 @@ import { EmptyState } from '@/components/ui/empty-state';
 import {
   clearAllNotifications,
   deleteNotification,
+  fetchApprovedChatDirectory,
   markAllNotificationsRead,
   markNotificationRead,
+  respondToChatRequest,
+  subscribeToIncomingChatRequests,
   subscribeToNotifications,
 } from '@/services/communicationService';
 import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import type { AppNotification } from '@/types';
+import type { AppNotification, ChatRequest, UserProfile } from '@/types';
 
 export function NotificationsPage() {
   const { profile, role } = useAuth();
   const navigate = useNavigate();
-  type NotifFilter = 'all' | 'unread' | 'approvals' | 'messages' | 'tasks' | 'meetings';
+  type NotifFilter = 'all' | 'unread' | 'chat_requests' | 'approvals' | 'messages' | 'tasks' | 'meetings';
   const [items, setItems] = useState<AppNotification[]>([]);
+  const [incomingRequests, setIncomingRequests] = useState<ChatRequest[]>([]);
+  const [respondingReqId, setRespondingReqId] = useState<string | null>(null);
   const [filter, setFilter] = useState<NotifFilter>('all');
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -44,8 +51,32 @@ export function NotificationsPage() {
 
   useEffect(() => {
     if (!profile?.uid) return;
-    return subscribeToNotifications(profile.uid, setItems);
+    const u1 = subscribeToNotifications(profile.uid, setItems);
+    const u2 = subscribeToIncomingChatRequests(profile.uid, setIncomingRequests);
+    return () => {
+      u1();
+      u2();
+    };
   }, [profile?.uid]);
+
+  const directoryQuery = useQuery({
+    queryKey: ['chat-directory'],
+    queryFn: fetchApprovedChatDirectory,
+    enabled: Boolean(profile?.uid),
+  });
+
+  const usersMap = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    for (const u of directoryQuery.data ?? []) {
+      map[u.uid] = u;
+    }
+    return map;
+  }, [directoryQuery.data]);
+
+  const pendingChatRequests = useMemo(
+    () => incomingRequests.filter((r) => r.status === 'pending'),
+    [incomingRequests]
+  );
 
   const getNotificationTarget = (n: AppNotification): { route: string; label: string } => {
     const t = n.targetType;
@@ -102,7 +133,7 @@ export function NotificationsPage() {
   });
 
   return (
-    <AppLayout unreadNotifications={unreadIds.length}>
+    <AppLayout unreadNotifications={unreadIds.length + pendingChatRequests.length}>
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -145,6 +176,7 @@ export function NotificationsPage() {
             [
               { id: 'all', label: 'All' },
               { id: 'unread', label: `Unread (${unreadIds.length})` },
+              { id: 'chat_requests', label: `Chat Requests (${pendingChatRequests.length})` },
               { id: 'approvals', label: 'Approvals' },
               { id: 'messages', label: 'Messages' },
               { id: 'tasks', label: 'Tasks & Deadlines' },
@@ -376,7 +408,115 @@ export function NotificationsPage() {
           );
         })()}
 
-        {filteredItems.length === 0 ? (
+        {(filter === 'chat_requests' ||
+          ((filter === 'all' || filter === 'messages') && pendingChatRequests.length > 0)) && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-primary" />
+                <h2 className="text-sm font-semibold">Incoming Chat Requests</h2>
+                <Badge variant={pendingChatRequests.length > 0 ? 'warning' : 'outline'}>
+                  {pendingChatRequests.length}
+                </Badge>
+              </div>
+              <Button variant="ghost" size="sm" className="text-xs" asChild>
+                <Link to="/app/messages?tab=requests">Manage in Messages</Link>
+              </Button>
+            </div>
+
+            {pendingChatRequests.length === 0 ? (
+              <EmptyState
+                icon={UserPlus}
+                title="No incoming chat requests"
+                description="When someone requests to chat with you, it will appear here."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {pendingChatRequests.map((req) => {
+                  const sender = usersMap[req.fromUid];
+                  const academicParts = [
+                    req.fromSchoolName || sender?.schoolName,
+                    req.fromGrade || sender?.grade,
+                    req.fromDepartment || sender?.department,
+                  ].filter(Boolean);
+                  const isBusy = respondingReqId === req.id;
+
+                  return (
+                    <Card key={req.id} className="border-primary/40 bg-primary/5">
+                      <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <Link to={`/app/users/${req.fromUid}`} className="shrink-0">
+                            <Avatar src={req.fromPhotoURL || sender?.photoURL} name={req.fromName} size="md" />
+                          </Link>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/app/users/${req.fromUid}`}
+                                className="font-semibold text-sm hover:underline truncate"
+                              >
+                                {req.fromName}
+                              </Link>
+                              <Badge variant="warning" className="text-[10px]">
+                                Pending
+                              </Badge>
+                            </div>
+                            {academicParts.length > 0 && (
+                              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                                <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">{academicParts.join(' · ')}</span>
+                              </p>
+                            )}
+                            <p className="text-xs text-muted-foreground">
+                              Requested {formatRelativeTime(req.createdAt)}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (!profile) return;
+                              setRespondingReqId(req.id);
+                              void respondToChatRequest(req, 'accepted', profile)
+                                .then((convId) => {
+                                  toast.success(`Chat request from ${req.fromName} accepted.`);
+                                  if (convId) navigate(`/app/messages?with=${req.fromUid}`);
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                .finally(() => setRespondingReqId(null));
+                            }}
+                          >
+                            {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                            Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (!profile) return;
+                              setRespondingReqId(req.id);
+                              void respondToChatRequest(req, 'declined', profile)
+                                .then(() => toast.info(`Declined chat request from ${req.fromName}.`))
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                .finally(() => setRespondingReqId(null));
+                            }}
+                          >
+                            {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                            Decline
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {filter !== 'chat_requests' && (filteredItems.length === 0 ? (
           <EmptyState
             icon={Bell}
             title="You are all caught up"
@@ -462,7 +602,7 @@ export function NotificationsPage() {
               );
             })}
           </div>
-        )}
+        ))}
       </div>
     </AppLayout>
   );

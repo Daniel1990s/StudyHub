@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
-import { Ban, Building2, Check, Flag, GraduationCap, MapPin, MessageSquare, UserPlus, Users, X } from 'lucide-react';
+import { Ban, Building2, Check, Flag, GraduationCap, Loader2, MapPin, MessageSquare, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -11,9 +11,18 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { blockUser, submitReport } from '@/services/communityService';
 import {
+  cancelChatRequest,
   canMessageUser,
   respondToChatRequest,
   sendChatRequest,
@@ -30,6 +39,8 @@ export function UserProfileViewPage() {
   const navigate = useNavigate();
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<ChatRequest[]>([]);
+  const [busyAction, setBusyAction] = useState<'send' | 'cancel' | 'accept' | 'decline' | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!myProfile?.uid) return;
@@ -148,29 +159,35 @@ export function UserProfileViewPage() {
                         <>
                           <Button
                             size="sm"
-                            onClick={() =>
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              setBusyAction('accept');
                               void respondToChatRequest(incoming, 'accepted', myProfile)
                                 .then((convId) => {
                                   toast.success(`Chat request from ${user.fullName} accepted.`);
                                   if (convId) navigate(`/app/messages?with=${user.uid}`);
                                 })
                                 .catch((e) => toast.error(getFriendlyErrorMessage(e)))
-                            }
+                                .finally(() => setBusyAction(null));
+                            }}
                           >
-                            <Check className="h-4 w-4" />
+                            {busyAction === 'accept' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                             Accept Chat
                           </Button>
                           <Button
                             size="sm"
                             variant="destructive"
-                            onClick={() =>
-                              void respondToChatRequest(incoming, 'rejected', myProfile)
-                                .then(() => toast.info('Chat request rejected.'))
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              setBusyAction('decline');
+                              void respondToChatRequest(incoming, 'declined', myProfile)
+                                .then(() => toast.info('Chat request declined.'))
                                 .catch((e) => toast.error(getFriendlyErrorMessage(e)))
-                            }
+                                .finally(() => setBusyAction(null));
+                            }}
                           >
-                            <X className="h-4 w-4" />
-                            Reject
+                            {busyAction === 'decline' ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                            Decline
                           </Button>
                         </>
                       ) : directCheck.allowed ? (
@@ -179,18 +196,78 @@ export function UserProfileViewPage() {
                           Message
                         </Button>
                       ) : outgoing?.status === 'pending' ? (
-                        <Badge variant="warning">Chat Request Pending</Badge>
+                        <>
+                          <Badge variant="warning">Chat Request Pending</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyAction !== null}
+                            onClick={() => setCancelConfirmOpen(true)}
+                          >
+                            {busyAction === 'cancel' ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                            Cancel Request
+                          </Button>
+                          <Dialog open={cancelConfirmOpen} onOpenChange={setCancelConfirmOpen}>
+                            <DialogContent>
+                              <DialogHeader>
+                                <DialogTitle>Cancel Chat Request?</DialogTitle>
+                                <DialogDescription>
+                                  Are you sure you want to cancel your pending chat request to {user.fullName}?
+                                </DialogDescription>
+                              </DialogHeader>
+                              <DialogFooter>
+                                <Button
+                                  variant="outline"
+                                  onClick={() => setCancelConfirmOpen(false)}
+                                  disabled={busyAction === 'cancel'}
+                                >
+                                  Keep Request
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  disabled={busyAction === 'cancel'}
+                                  onClick={() => {
+                                    setBusyAction('cancel');
+                                    void cancelChatRequest(outgoing.id, myProfile.uid)
+                                      .then(() => {
+                                        toast.success('Chat request canceled.');
+                                        setCancelConfirmOpen(false);
+                                      })
+                                      .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                      .finally(() => setBusyAction(null));
+                                  }}
+                                >
+                                  {busyAction === 'cancel' && <Loader2 className="h-4 w-4 animate-spin" />}
+                                  Cancel Request
+                                </Button>
+                              </DialogFooter>
+                            </DialogContent>
+                          </Dialog>
+                        </>
                       ) : (
-                        <Button
-                          onClick={() =>
-                            void sendChatRequest(myProfile, user)
-                              .then(() => toast.success(`Chat request sent to ${user.fullName}.`))
-                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
-                          }
-                        >
-                          <UserPlus className="h-4 w-4" />
-                          {outgoing?.status === 'rejected' ? 'Request Chat Again' : 'Send Chat Request'}
-                        </Button>
+                        <>
+                          {(outgoing?.status === 'declined' || outgoing?.status === 'rejected') && (
+                            <Badge variant="outline">Request Declined</Badge>
+                          )}
+                          {outgoing?.status === 'canceled' && (
+                            <Badge variant="outline">Request Canceled</Badge>
+                          )}
+                          <Button
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              setBusyAction('send');
+                              void sendChatRequest(myProfile, user)
+                                .then(() => toast.success(`Chat request sent to ${user.fullName}.`))
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                .finally(() => setBusyAction(null));
+                            }}
+                          >
+                            {busyAction === 'send' ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                            {outgoing?.status === 'declined' || outgoing?.status === 'rejected' || outgoing?.status === 'canceled'
+                              ? 'Request Chat Again'
+                              : 'Send Chat Request'}
+                          </Button>
+                        </>
                       )}
                       <Button variant="outline" size="icon" aria-label="Block user" onClick={() => void handleBlock()}>
                         <Ban className="h-4 w-4" />

@@ -5,7 +5,9 @@ import { doc, getDoc } from 'firebase/firestore';
 import {
   Check,
   CheckCheck,
+  GraduationCap,
   GripVertical,
+  Loader2,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -32,9 +34,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
+  cancelChatRequest,
   canMessageUser,
   createConversation,
   fetchApprovedChatDirectory,
@@ -78,7 +81,12 @@ export function MessagesPage() {
   const [file, setFile] = useState<File | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
-  const [chatTab, setChatTab] = useState<ChatFilterTab>('all');
+  const [chatTab, setChatTab] = useState<ChatFilterTab>(() => {
+    const tabParam = searchParams.get('tab');
+    return tabParam === 'requests' || tabParam === 'people' || tabParam === 'direct' || tabParam === 'group' ? tabParam : 'all';
+  });
+  const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
+  const [cancelTargetReq, setCancelTargetReq] = useState<ChatRequest | null>(null);
   const [chatSearch, setChatSearch] = useState('');
   const [dock, setDock] = useState<DockPosition>(() => {
     const saved = localStorage.getItem('studyhub_msg_dock');
@@ -146,6 +154,16 @@ export function MessagesPage() {
       u2();
     };
   }, [profile?.uid]);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'requests' || tabParam === 'people' || tabParam === 'direct' || tabParam === 'group' || tabParam === 'all') {
+      setChatTab(tabParam);
+      if (tabParam === 'requests' && minimized) {
+        setMinimized(false);
+      }
+    }
+  }, [searchParams, minimized]);
 
   // Handle ?with=<uid> deep link from Profiles / Directory
   useEffect(() => {
@@ -612,76 +630,177 @@ export function MessagesPage() {
             );
           })
         ) : chatTab === 'requests' ? (
-          <div className="p-3 space-y-2.5">
-            {pendingIncoming.length === 0 && outgoingReqs.filter((r) => r.status === 'pending').length === 0 ? (
+          <div className="p-3 space-y-4">
+            {pendingIncoming.length === 0 &&
+            outgoingReqs.filter((r) => r.status !== 'accepted').length === 0 ? (
               <p className="text-center text-xs text-muted-foreground py-6">
-                No pending chat requests. Browse People to connect with classmates!
+                No chat requests yet. Browse People to connect with classmates!
               </p>
             ) : (
               <>
-                {pendingIncoming.map((req) => (
-                  <div key={req.id} className="rounded-lg border border-border p-2.5 space-y-2">
-                    <div className="flex items-center gap-2.5">
-                      <Link to={`/app/users/${req.fromUid}`}>
-                        <Avatar src={req.fromPhotoURL} name={req.fromName} size="sm" />
-                      </Link>
-                      <div className="min-w-0 flex-1">
-                        <Link to={`/app/users/${req.fromUid}`} className="text-xs font-semibold hover:underline truncate block">
-                          {req.fromName}
-                        </Link>
-                        <p className="text-[11px] text-muted-foreground">Wants to chat with you</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        className="h-7 flex-1 text-xs"
-                        onClick={() => {
-                          if (!profile) return;
-                          void respondToChatRequest(req, 'accepted', profile)
-                            .then((convId) => {
-                              toast.success(`Accepted chat with ${req.fromName}.`);
-                              if (convId) {
-                                setActiveId(convId);
-                                setChatTab('all');
-                              }
-                            })
-                            .catch((e) => toast.error(getFriendlyErrorMessage(e)));
-                        }}
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Accept
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="h-7 flex-1 text-xs"
-                        onClick={() => {
-                          if (!profile) return;
-                          void respondToChatRequest(req, 'rejected', profile)
-                            .then(() => toast.info('Request rejected.'))
-                            .catch((e) => toast.error(getFriendlyErrorMessage(e)));
-                        }}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reject
-                      </Button>
-                    </div>
+                {pendingIncoming.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Incoming ({pendingIncoming.length})
+                    </p>
+                    {pendingIncoming.map((req) => {
+                      const sender = usersMap[req.fromUid];
+                      const academic = [
+                        req.fromSchoolName || sender?.schoolName,
+                        req.fromGrade || sender?.grade,
+                        req.fromDepartment || sender?.department,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      const isBusy = requestBusyId === req.id;
+
+                      return (
+                        <div key={req.id} className="rounded-lg border border-border p-2.5 space-y-2">
+                          <div className="flex items-start gap-2.5">
+                            <Link to={`/app/users/${req.fromUid}`} className="shrink-0">
+                              <Avatar src={req.fromPhotoURL || sender?.photoURL} name={req.fromName} size="sm" />
+                            </Link>
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                to={`/app/users/${req.fromUid}`}
+                                className="text-xs font-semibold hover:underline truncate block"
+                              >
+                                {req.fromName}
+                              </Link>
+                              {academic ? (
+                                <p className="flex items-center gap-1 text-[11px] text-muted-foreground truncate">
+                                  <GraduationCap className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{academic}</span>
+                                </p>
+                              ) : (
+                                <p className="text-[11px] text-muted-foreground">Wants to chat with you</p>
+                              )}
+                              <p className="text-[10px] text-muted-foreground">
+                                {formatRelativeTime(req.createdAt)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              className="h-7 flex-1 text-xs"
+                              disabled={isBusy}
+                              onClick={() => {
+                                if (!profile) return;
+                                setRequestBusyId(req.id);
+                                void respondToChatRequest(req, 'accepted', profile)
+                                  .then((convId) => {
+                                    toast.success(`Accepted chat with ${req.fromName}.`);
+                                    if (convId) {
+                                      setActiveId(convId);
+                                      setChatTab('all');
+                                    }
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                  .finally(() => setRequestBusyId(null));
+                              }}
+                            >
+                              {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                              Accept
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="h-7 flex-1 text-xs"
+                              disabled={isBusy}
+                              onClick={() => {
+                                if (!profile) return;
+                                setRequestBusyId(req.id);
+                                void respondToChatRequest(req, 'declined', profile)
+                                  .then(() => toast.info('Chat request declined.'))
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                  .finally(() => setRequestBusyId(null));
+                              }}
+                            >
+                              {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                              Decline
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))}
-                {outgoingReqs
-                  .filter((r) => r.status === 'pending')
-                  .map((req) => (
-                    <div key={req.id} className="flex items-center justify-between rounded-lg border border-border p-2.5">
-                      <Link to={`/app/users/${req.toUid}`} className="flex items-center gap-2 min-w-0">
-                        <Avatar src={req.toPhotoURL} name={req.toName} size="sm" />
-                        <span className="text-xs font-medium truncate hover:underline">{req.toName}</span>
-                      </Link>
-                      <Badge variant="warning" className="text-[10px]">
-                        Pending
-                      </Badge>
-                    </div>
-                  ))}
+                )}
+
+                {outgoingReqs.filter((r) => r.status !== 'accepted').length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Outgoing ({outgoingReqs.filter((r) => r.status !== 'accepted').length})
+                    </p>
+                    {outgoingReqs
+                      .filter((r) => r.status !== 'accepted')
+                      .map((req) => {
+                        const recipient = usersMap[req.toUid];
+                        const isBusy = requestBusyId === req.id;
+                        const isPending = req.status === 'pending';
+                        const isDeclined = req.status === 'declined' || req.status === 'rejected';
+                        const statusLabel = isPending
+                          ? 'Pending'
+                          : isDeclined
+                            ? 'Declined'
+                            : 'Canceled';
+
+                        return (
+                          <div
+                            key={req.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5"
+                          >
+                            <Link to={`/app/users/${req.toUid}`} className="flex items-center gap-2 min-w-0 flex-1">
+                              <Avatar src={req.toPhotoURL || recipient?.photoURL} name={req.toName} size="sm" />
+                              <div className="min-w-0">
+                                <span className="text-xs font-medium truncate hover:underline block">
+                                  {req.toName}
+                                </span>
+                                <span className="text-[10px] text-muted-foreground block">
+                                  {formatRelativeTime(req.updatedAt || req.createdAt)}
+                                </span>
+                              </div>
+                            </Link>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Badge
+                                variant={isPending ? 'warning' : 'outline'}
+                                className="text-[10px]"
+                              >
+                                {statusLabel}
+                              </Badge>
+                              {isPending ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-[11px]"
+                                  disabled={isBusy}
+                                  onClick={() => setCancelTargetReq(req)}
+                                >
+                                  {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Cancel'}
+                                </Button>
+                              ) : recipient && profile ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-[11px]"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setRequestBusyId(req.id);
+                                    void sendChatRequest(profile, recipient)
+                                      .then(() => toast.success(`Chat request sent to ${recipient.fullName}.`))
+                                      .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                                      .finally(() => setRequestBusyId(null));
+                                  }}
+                                >
+                                  Resend
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -762,18 +881,32 @@ export function MessagesPage() {
                         Message
                       </Button>
                     ) : outgoing?.status === 'pending' ? (
-                      <Badge variant="secondary" className="text-[10px]">
-                        Requested
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="warning" className="text-[10px]">
+                          Pending
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setCancelTargetReq(outgoing)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
                     ) : (
                       <Button
                         size="sm"
                         className="h-7 text-xs"
+                        disabled={requestBusyId === `${profile?.uid}_${person.uid}`}
                         onClick={() => {
                           if (!profile) return;
+                          const busyKey = `${profile.uid}_${person.uid}`;
+                          setRequestBusyId(busyKey);
                           void sendChatRequest(profile, person)
                             .then(() => toast.success(`Chat request sent to ${person.fullName}.`))
-                            .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                            .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            .finally(() => setRequestBusyId(null));
                         }}
                       >
                         <UserPlus className="h-3 w-3" />
@@ -906,18 +1039,32 @@ export function MessagesPage() {
                         Message
                       </Button>
                     ) : outgoing?.status === 'pending' ? (
-                      <Badge variant="secondary" className="text-[10px]">
-                        Requested
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="warning" className="text-[10px]">
+                          Pending
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => setCancelTargetReq(outgoing)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
                     ) : (
                       <Button
                         size="sm"
                         className="h-7 text-xs"
+                        disabled={requestBusyId === `${profile?.uid}_${person.uid}`}
                         onClick={() => {
                           if (!profile) return;
+                          const busyKey = `${profile.uid}_${person.uid}`;
+                          setRequestBusyId(busyKey);
                           void sendChatRequest(profile, person)
                             .then(() => toast.success(`Chat request sent to ${person.fullName}.`))
-                            .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                            .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            .finally(() => setRequestBusyId(null));
                         }}
                       >
                         <UserPlus className="h-3 w-3" />
@@ -1125,6 +1272,47 @@ export function MessagesPage() {
         {contactListPanel}
         {threadPanel}
       </div>
+
+      <Dialog open={Boolean(cancelTargetReq)} onOpenChange={(open) => !open && setCancelTargetReq(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel Chat Request?</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to cancel your pending chat request to{' '}
+              <strong>{cancelTargetReq?.toName}</strong>?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setCancelTargetReq(null)}
+              disabled={Boolean(cancelTargetReq && requestBusyId === cancelTargetReq.id)}
+            >
+              Keep Request
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={Boolean(cancelTargetReq && requestBusyId === cancelTargetReq.id)}
+              onClick={() => {
+                if (!cancelTargetReq || !profile) return;
+                setRequestBusyId(cancelTargetReq.id);
+                void cancelChatRequest(cancelTargetReq.id, profile.uid)
+                  .then(() => {
+                    toast.success('Chat request canceled.');
+                    setCancelTargetReq(null);
+                  })
+                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  .finally(() => setRequestBusyId(null));
+              }}
+            >
+              {cancelTargetReq && requestBusyId === cancelTargetReq.id && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              Cancel Request
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
 }
