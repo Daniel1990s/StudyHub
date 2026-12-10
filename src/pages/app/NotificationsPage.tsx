@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, Settings, Trash2 } from 'lucide-react';
+import { Bell, CheckCheck, CheckSquare, Settings, Square, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -22,9 +22,25 @@ import type { AppNotification } from '@/types';
 export function NotificationsPage() {
   const { profile, role } = useAuth();
   const navigate = useNavigate();
+  type NotifFilter = 'all' | 'unread' | 'approvals' | 'messages' | 'tasks' | 'meetings';
   const [items, setItems] = useState<AppNotification[]>([]);
-  const [filter, setFilter] = useState<'all' | 'unread' | 'approvals' | 'messages' | 'tasks' | 'meetings'>('all');
+  const [filter, setFilter] = useState<NotifFilter>('all');
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [contextMenuTab, setContextMenuTab] = useState<NotifFilter | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setContextMenuTab(null);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -124,7 +140,7 @@ export function NotificationsPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div ref={menuContainerRef} className="relative flex flex-wrap gap-1.5">
           {(
             [
               { id: 'all', label: 'All' },
@@ -134,58 +150,190 @@ export function NotificationsPage() {
               { id: 'tasks', label: 'Tasks & Deadlines' },
               { id: 'meetings', label: 'Meetings' },
             ] as const
-          ).map((tab) => (
-            <Button
-              key={tab.id}
-              size="sm"
-              variant={filter === tab.id ? 'default' : 'outline'}
-              onClick={() => {
-                setFilter(tab.id);
-                setSelectedIds(new Set());
-              }}
-            >
-              {tab.label}
-            </Button>
-          ))}
+          ).map((tab) => {
+            const clearLongPress = () => {
+              if (longPressTimerRef.current) {
+                clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            };
+            const visibleForTab = items.filter((n) => {
+              if (tab.id === 'unread') return !n.read;
+              if (tab.id === 'approvals') return n.targetType === 'admin_approvals' || n.type === 'new_registration' || n.type === 'registration_approved';
+              if (tab.id === 'messages') return n.targetType === 'conversation' || n.type === 'new_direct_message' || n.type === 'new_group_message';
+              if (tab.id === 'tasks') return n.targetType === 'project' || n.targetType === 'calendar' || n.type === 'deadline_reminder';
+              if (tab.id === 'meetings') return n.targetType === 'meeting' || n.type === 'meeting_invitation' || n.type === 'new_meeting';
+              return true;
+            });
+            const unreadForTab = visibleForTab.filter((n) => !n.read).map((n) => n.id);
+            const activeIdsForAction =
+              selectedIds.size > 0
+                ? visibleForTab.filter((n) => selectedIds.has(n.id)).map((n) => n.id)
+                : visibleForTab.map((n) => n.id);
+            const activeUnreadForAction =
+              selectedIds.size > 0
+                ? visibleForTab.filter((n) => selectedIds.has(n.id) && !n.read).map((n) => n.id)
+                : unreadForTab;
+
+            return (
+              <div key={tab.id} className="relative">
+                <Button
+                  size="sm"
+                  variant={filter === tab.id ? 'default' : 'outline'}
+                  className="select-none"
+                  title="Click to filter · Hold for selection actions"
+                  onPointerDown={() => {
+                    clearLongPress();
+                    suppressNextClickRef.current = false;
+                    longPressTimerRef.current = setTimeout(() => {
+                      suppressNextClickRef.current = true;
+                      setFilter(tab.id);
+                      setContextMenuTab(tab.id);
+                    }, 450);
+                  }}
+                  onPointerUp={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearLongPress();
+                    setFilter(tab.id);
+                    setContextMenuTab(tab.id);
+                  }}
+                  onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      return;
+                    }
+                    setFilter(tab.id);
+                    setSelectedIds(new Set());
+                    setSelectionMode(false);
+                    setContextMenuTab(null);
+                  }}
+                >
+                  {tab.label}
+                </Button>
+
+                {contextMenuTab === tab.id && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-10 z-50 w-48 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSelectionMode(true);
+                        setContextMenuTab(null);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-purple-500/15 hover:text-purple-400 transition-colors"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5 text-purple-400" />
+                      Select
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSelectionMode(true);
+                        setSelectedIds(new Set(visibleForTab.map((n) => n.id)));
+                        setContextMenuTab(null);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-purple-500/15 hover:text-purple-400 transition-colors"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5 text-purple-400" />
+                      Select All ({visibleForTab.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={activeUnreadForAction.length === 0}
+                      onClick={() => {
+                        setContextMenuTab(null);
+                        void markAllNotificationsRead(activeUnreadForAction)
+                          .then(() => {
+                            toast.success(`Marked ${activeUnreadForAction.length} notification(s) as read.`);
+                            setSelectedIds(new Set());
+                            setSelectionMode(false);
+                          })
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-purple-500/15 hover:text-purple-400 disabled:opacity-40 transition-colors"
+                    >
+                      <CheckCheck className="h-3.5 w-3.5 text-purple-400" />
+                      Mark as Read
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSelectedIds(new Set());
+                        setSelectionMode(false);
+                        setContextMenuTab(null);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                    >
+                      <Square className="h-3.5 w-3.5" />
+                      Deselect
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={activeIdsForAction.length === 0}
+                      onClick={() => {
+                        setContextMenuTab(null);
+                        if (!window.confirm(`Delete ${activeIdsForAction.length} notification(s)?`)) return;
+                        void clearAllNotifications(activeIdsForAction)
+                          .then(() => {
+                            toast.success(`Deleted ${activeIdsForAction.length} notification(s).`);
+                            setSelectedIds(new Set());
+                            setSelectionMode(false);
+                          })
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-950/60 hover:text-red-300 disabled:opacity-40 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        {filteredItems.length > 0 && (() => {
+        {selectionMode && filteredItems.length > 0 && (() => {
           const visibleIds = filteredItems.map((n) => n.id);
-          const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
           const selectedVisibleIds = visibleIds.filter((id) => selectedIds.has(id));
           const selectedUnreadIds = filteredItems
             .filter((n) => selectedIds.has(n.id) && !n.read)
             .map((n) => n.id);
 
           return (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
-              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={() => {
-                    if (allSelected) {
-                      setSelectedIds(new Set());
-                    } else {
-                      setSelectedIds(new Set(visibleIds));
-                    }
-                  }}
-                />
-                <span>
-                  Select All ({selectedVisibleIds.length}/{visibleIds.length})
-                </span>
-              </label>
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-purple-500/40 bg-purple-500/10 px-3 py-2 transition-all">
+              <span className="text-xs font-medium text-purple-300">
+                {selectedVisibleIds.length} selected
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs"
+                  className="h-7 text-xs border-purple-500/40 text-purple-300 hover:bg-purple-500/20"
+                  onClick={() => setSelectedIds(new Set(visibleIds))}
+                >
+                  Select All
+                </Button>
+                <Button
+                  size="sm"
+                  className="h-7 text-xs bg-purple-600 hover:bg-purple-700 text-white"
                   disabled={selectedUnreadIds.length === 0}
                   onClick={() =>
                     void markAllNotificationsRead(selectedUnreadIds)
                       .then(() => {
                         toast.success(`Marked ${selectedUnreadIds.length} notification(s) as read.`);
                         setSelectedIds(new Set());
+                        setSelectionMode(false);
                       })
                       .catch((e) => toast.error(getFriendlyErrorMessage(e)))
                   }
@@ -195,8 +343,19 @@ export function NotificationsPage() {
                 </Button>
                 <Button
                   size="sm"
-                  variant="destructive"
+                  variant="outline"
                   className="h-7 text-xs"
+                  onClick={() => {
+                    setSelectedIds(new Set());
+                    setSelectionMode(false);
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Deselect
+                </Button>
+                <Button
+                  size="sm"
+                  className="h-7 text-xs bg-red-900 hover:bg-red-800 text-red-100"
                   disabled={selectedVisibleIds.length === 0}
                   onClick={() => {
                     if (!window.confirm(`Delete ${selectedVisibleIds.length} selected notification(s)?`)) return;
@@ -204,6 +363,7 @@ export function NotificationsPage() {
                       .then(() => {
                         toast.success(`Deleted ${selectedVisibleIds.length} notification(s).`);
                         setSelectedIds(new Set());
+                        setSelectionMode(false);
                       })
                       .catch((e) => toast.error(getFriendlyErrorMessage(e)));
                   }}
@@ -226,31 +386,39 @@ export function NotificationsPage() {
           <div className="space-y-2.5">
             {filteredItems.map((n) => {
               const target = getNotificationTarget(n);
+              const isSelected = selectedIds.has(n.id);
+              const toggleSelection = () => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(n.id)) next.delete(n.id);
+                  else next.add(n.id);
+                  return next;
+                });
+              };
               return (
                 <Card
                   key={n.id}
-                  onClick={() => handleOpenNotification(n)}
-                  className={`cursor-pointer transition-colors hover:bg-secondary/40 ${
-                    n.read ? 'opacity-75' : 'border-primary/50 bg-primary/10'
+                  onClick={() => (selectionMode ? toggleSelection() : handleOpenNotification(n))}
+                  className={`cursor-pointer transition-all hover:bg-secondary/40 ${
+                    isSelected
+                      ? 'border-purple-500 bg-purple-500/15 ring-1 ring-purple-500'
+                      : n.read
+                        ? 'opacity-75'
+                        : 'border-primary/50 bg-primary/10'
                   }`}
                 >
                   <CardContent className="flex items-start justify-between gap-4 p-4">
                     <div className="flex items-start gap-3 min-w-0">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${n.title}`}
-                        checked={selectedIds.has(n.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={() => {
-                          setSelectedIds((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(n.id)) next.delete(n.id);
-                            else next.add(n.id);
-                            return next;
-                          });
-                        }}
-                        className="mt-1 shrink-0"
-                      />
+                      {selectionMode && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${n.title}`}
+                          checked={isSelected}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={toggleSelection}
+                          className="mt-1 shrink-0 accent-purple-500"
+                        />
+                      )}
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           {!n.read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
