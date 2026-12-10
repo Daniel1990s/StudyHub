@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
-import { BookOpen, Building2, FolderKanban, Globe2, GraduationCap, Loader2, LogOut, Menu, Pin, PinOff, Search, Users, X } from 'lucide-react';
+import { BookOpen, Building2, FolderKanban, Globe2, Loader2, LogOut, Menu, Pin, PinOff, Search, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -264,8 +264,12 @@ export function AppLayout({
     <div className="flex h-full flex-col">
       <div className={cn('flex h-16 items-center border-b border-border', expanded ? 'justify-between px-4' : 'justify-center px-2')}>
         <Link to="/app" className="flex items-center gap-2.5 font-semibold" onClick={() => setSidebarOpen(false)}>
-          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg brand-gradient text-white">
-            <GraduationCap className="h-4 w-4" />
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+            <img
+              src="/studyhub-logo.jpg"
+              alt="StudyHub logo"
+              className="h-8 w-8 rounded-lg object-cover ring-1 ring-border/60"
+            />
             {hasTopLevelNotification && (
               <span
                 className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-card"
