@@ -1,18 +1,26 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import { EmailAuthProvider, reauthenticateWithCredential, sendPasswordResetEmail } from 'firebase/auth';
+import { Loader2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { requireAuth } from '@/lib/firebase/config';
 import { useThemeStore, type DensityPreference, type FontSizePreference, type ThemePreference } from '@/stores/themeStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import {
+  SECURITY_QUESTIONS_BANK,
+  validateSecurityQuestionsSetup,
+  type SecurityQuestionEntry,
+} from '@/constants/securityQuestions';
+import { getSecurityQuestionsStatus, saveSecurityQuestions } from '@/services/authService';
 import { fetchAllSchools } from '@/services/adminService';
 import { updateMyProfile, validateDiscoveryAcademicInfo } from '@/services/communityService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
@@ -23,6 +31,55 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const { preference, setPreference, fontSize, setFontSize, density, setDensity, resetToDefault } = useThemeStore();
   const [blockedSearch, setBlockedSearch] = useState('');
+  const [secEditing, setSecEditing] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [secSaving, setSecSaving] = useState(false);
+  const [secQuestions, setSecQuestions] = useState<SecurityQuestionEntry[]>([
+    { questionId: 'q1', answer: '', confirmAnswer: '' },
+    { questionId: 'q2', answer: '', confirmAnswer: '' },
+    { questionId: 'q3', answer: '', confirmAnswer: '' },
+  ]);
+
+  const secStatusQuery = useQuery({
+    queryKey: ['security-questions-status', profile?.uid],
+    queryFn: getSecurityQuestionsStatus,
+    enabled: Boolean(profile?.uid),
+    retry: false,
+  });
+
+  const handleSaveSecurityQuestions = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const user = requireAuth().currentUser;
+    if (!user || !user.email) return;
+    if (!currentPassword) {
+      toast.error('Please enter your current password to verify your identity.');
+      return;
+    }
+    const check = validateSecurityQuestionsSetup(secQuestions, true);
+    if (!check.valid) {
+      toast.error(check.reason ?? 'Please complete all three security questions.');
+      return;
+    }
+    setSecSaving(true);
+    try {
+      const cred = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+      await saveSecurityQuestions(secQuestions);
+      await secStatusQuery.refetch();
+      toast.success('Security questions updated.');
+      setSecEditing(false);
+      setCurrentPassword('');
+      setSecQuestions([
+        { questionId: 'q1', answer: '', confirmAnswer: '' },
+        { questionId: 'q2', answer: '', confirmAnswer: '' },
+        { questionId: 'q3', answer: '', confirmAnswer: '' },
+      ]);
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err, 'Could not update security questions.'));
+    } finally {
+      setSecSaving(false);
+    }
+  };
 
   const schoolsQuery = useQuery({
     queryKey: ['settings-schools', role],
@@ -223,6 +280,104 @@ export function SettingsPage() {
               Sign Out
             </Button>
           </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                <CardTitle>Security Questions (Account Recovery)</CardTitle>
+                <Badge variant={secStatusQuery.data?.configured ? 'secondary' : 'outline'}>
+                  {secStatusQuery.data?.configured ? 'Configured (3)' : 'Not configured'}
+                </Badge>
+              </div>
+              <CardDescription>
+                Update your three recovery security questions after verifying your current password.
+              </CardDescription>
+            </div>
+            {!secEditing && (
+              <Button size="sm" variant="outline" onClick={() => setSecEditing(true)}>
+                {secStatusQuery.data?.configured ? 'Update Questions' : 'Set Up Questions'}
+              </Button>
+            )}
+          </CardHeader>
+          {secEditing && (
+            <CardContent>
+              <form onSubmit={(e) => void handleSaveSecurityQuestions(e)} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sec-current-pw">Current Password *</Label>
+                  <Input
+                    id="sec-current-pw"
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Verify your identity"
+                    className="max-w-sm"
+                  />
+                </div>
+                {secQuestions.map((entry, idx) => {
+                  const otherSelected = new Set(
+                    secQuestions.filter((_, i) => i !== idx).map((item) => item.questionId)
+                  );
+                  return (
+                    <div key={idx} className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3">
+                      <div className="space-y-1">
+                        <Label htmlFor={`settings-sec-q-${idx}`}>Security Question {idx + 1}</Label>
+                        <Select
+                          id={`settings-sec-q-${idx}`}
+                          value={entry.questionId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSecQuestions((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, questionId: nextId } : item))
+                            );
+                          }}
+                        >
+                          {SECURITY_QUESTIONS_BANK.map((q) => (
+                            <option key={q.id} value={q.id} disabled={otherSelected.has(q.id)}>
+                              {q.question}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          placeholder="Answer"
+                          value={entry.answer}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSecQuestions((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, answer: val } : item))
+                            );
+                          }}
+                        />
+                        <Input
+                          placeholder="Confirm answer"
+                          value={entry.confirmAnswer ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSecQuestions((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, confirmAnswer: val } : item))
+                            );
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="flex items-center gap-2">
+                  <Button type="submit" disabled={secSaving}>
+                    {secSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Save Security Questions
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={() => setSecEditing(false)} disabled={secSaving}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          )}
         </Card>
 
         <Card>

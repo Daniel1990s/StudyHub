@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Loader2, PauseCircle, Upload, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, Loader2, PauseCircle, ShieldCheck, Upload, UserPlus } from 'lucide-react';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { PublicLayout } from '@/components/layout/PublicLayout';
@@ -13,8 +13,13 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ACADEMIC_SECTIONS, BATCH_YEARS, ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
+import {
+  SECURITY_QUESTIONS_BANK,
+  validateSecurityQuestionsSetup,
+  type SecurityQuestionEntry,
+} from '@/constants/securityQuestions';
 import { registerSchema } from '@/lib/validation/schemas';
-import { fetchActiveSchools, registerStudent } from '@/services/authService';
+import { fetchActiveSchools, registerStudent, saveSecurityQuestions } from '@/services/authService';
 import { fetchPlatformSettings } from '@/services/adminService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { isFirebaseConfigured } from '@/lib/firebase/config';
@@ -42,6 +47,12 @@ export function RegisterPage() {
   const [registrationEnabled, setRegistrationEnabled] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [securityQuestions, setSecurityQuestions] = useState<SecurityQuestionEntry[]>([
+    { questionId: 'q1', answer: '', confirmAnswer: '' },
+    { questionId: 'q2', answer: '', confirmAnswer: '' },
+    { questionId: 'q3', answer: '', confirmAnswer: '' },
+  ]);
+  const [securityError, setSecurityError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const {
@@ -80,6 +91,14 @@ export function RegisterPage() {
       toast.error('Registrations are currently paused by the administrator.');
       return;
     }
+    const secCheck = validateSecurityQuestionsSetup(securityQuestions, true);
+    if (!secCheck.valid) {
+      setSecurityError(secCheck.reason ?? 'Please complete all three security questions.');
+      toast.error(secCheck.reason ?? 'Please complete all three security questions.');
+      return;
+    }
+    setSecurityError(null);
+
     try {
       const selectedSchool = schools.find((s) => s.id === values.schoolId);
       const interests = values.interests
@@ -101,6 +120,10 @@ export function RegisterPage() {
         bio: values.bio,
         interests,
         photoFile,
+      });
+
+      await saveSecurityQuestions(securityQuestions).catch(() => {
+        toast.warning('Account created, but security questions could not be saved yet. You can set them in Settings.');
       });
 
       toast.success('Account created! Please verify your email address.');
@@ -286,6 +309,77 @@ export function RegisterPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="interests">Interests (comma-separated, optional)</Label>
                   <Input id="interests" placeholder="AI, Robotics, Debate, Web Dev" {...register('interests')} />
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-border bg-secondary/20 p-4">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-primary" />
+                    <div>
+                      <h3 className="text-sm font-semibold">Security Questions (Account Recovery) *</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Select 3 different questions and confirm your answers. Answers are hashed securely and never shown publicly.
+                      </p>
+                    </div>
+                  </div>
+                  {securityQuestions.map((entry, idx) => {
+                    const otherSelected = new Set(
+                      securityQuestions.filter((_, i) => i !== idx).map((item) => item.questionId)
+                    );
+                    return (
+                      <div key={idx} className="space-y-2 rounded-lg border border-border bg-card p-3">
+                        <div className="space-y-1">
+                          <Label htmlFor={`sec-q-${idx}`}>Security Question {idx + 1} *</Label>
+                          <Select
+                            id={`sec-q-${idx}`}
+                            value={entry.questionId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSecurityQuestions((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, questionId: nextId } : item))
+                              );
+                            }}
+                          >
+                            {SECURITY_QUESTIONS_BANK.map((q) => (
+                              <option key={q.id} value={q.id} disabled={otherSelected.has(q.id)}>
+                                {q.question}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label htmlFor={`sec-a-${idx}`}>Answer *</Label>
+                            <Input
+                              id={`sec-a-${idx}`}
+                              placeholder="Enter answer"
+                              value={entry.answer}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSecurityQuestions((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, answer: val } : item))
+                                );
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor={`sec-ca-${idx}`}>Confirm answer *</Label>
+                            <Input
+                              id={`sec-ca-${idx}`}
+                              placeholder="Confirm answer"
+                              value={entry.confirmAnswer ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSecurityQuestions((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, confirmAnswer: val } : item))
+                                );
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {securityError && <p className="text-xs text-destructive">{securityError}</p>}
                 </div>
 
                 <div className="flex items-start gap-2.5 pt-1">

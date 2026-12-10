@@ -1270,7 +1270,18 @@ service cloud.firestore {
 
     // 15. Chat Requests
     match /chatRequests/{requestId} {
-      allow read: if isApproved() && (
+      allow get: if isApproved() && (
+        (resource == null &&
+         (requestId.matches('^' + request.auth.uid + '_.*') ||
+          requestId.matches('.*_' + request.auth.uid + '$'))) ||
+        (resource != null && (
+          resource.data.fromUid == request.auth.uid ||
+          resource.data.toUid == request.auth.uid ||
+          isSuperAdmin()
+        ))
+      );
+
+      allow list: if isApproved() && (
         resource.data.fromUid == request.auth.uid ||
         resource.data.toUid == request.auth.uid ||
         isSuperAdmin()
@@ -1311,7 +1322,11 @@ service cloud.firestore {
 
     // 16. Conversation Preferences
     match /conversationPreferences/{prefId} {
-      allow read: if isApprovedAndVerified() && (resource == null || resource.data.userId == request.auth.uid);
+      allow get: if isApprovedAndVerified() && (
+        (resource == null && prefId.matches('.*_' + request.auth.uid + '$')) ||
+        (resource != null && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isApprovedAndVerified() && resource.data.userId == request.auth.uid;
 
       allow create, update: if isApprovedAndVerified() &&
         prefId == request.resource.data.conversationId + '_' + request.auth.uid &&
@@ -1336,6 +1351,15 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       allow create, update, delete: if false;
+    }
+
+    // 16. Security Question Recovery & Recovery Sessions (Admin SDK only)
+    match /securityQuestionRecovery/{uid} {
+      allow read, write: if false;
+    }
+
+    match /recoverySessions/{sessionId} {
+      allow read, write: if false;
     }
 
     // Default Deny

@@ -57,6 +57,33 @@ describe('Explore University & Department Visibility', () => {
     ).toBe(false);
   });
 
+  it('4b. Different university + different department -> Hidden', () => {
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...baseStudent, schoolId: 'astu', department: 'Law' },
+        viewer,
+        'student'
+      )
+    ).toBe(false);
+  });
+
+  it('4c. Missing university or missing department -> Not discoverable', () => {
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...baseStudent, schoolId: '' },
+        viewer,
+        'student'
+      )
+    ).toBe(false);
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...baseStudent, department: '' },
+        viewer,
+        'student'
+      )
+    ).toBe(false);
+  });
+
   it('5. Hidden profile (allowDiscovery=false or profileVisibility=private) -> Not discoverable', () => {
     expect(
       isStudentDiscoverableToViewer(

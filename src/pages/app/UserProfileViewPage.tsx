@@ -209,9 +209,11 @@ export function UserProfileViewPage() {
                   return (
                     <div className="flex flex-wrap items-center gap-2">
                       {isBlockedEither ? (
-                        <Badge variant="destructive">
-                          {isBlockedByMe ? 'Blocked by you' : 'Messaging Unavailable'}
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="destructive">
+                            {isBlockedByMe ? 'Blocked by you — Unblock to chat' : 'Messaging Unavailable (Blocked)'}
+                          </Badge>
+                        </div>
                       ) : incoming?.status === 'pending' ? (
                         <>
                           <Button
@@ -229,7 +231,7 @@ export function UserProfileViewPage() {
                             }}
                           >
                             {busyAction === 'accept' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                            Accept Chat
+                            Accept Request
                           </Button>
                           <Button
                             size="sm"
@@ -244,13 +246,13 @@ export function UserProfileViewPage() {
                             }}
                           >
                             {busyAction === 'decline' ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                            Decline
+                            Decline Request
                           </Button>
                         </>
                       ) : directCheck.allowed ? (
                         <Button onClick={() => navigate(`/app/messages?with=${user.uid}`)}>
                           <MessageSquare className="h-4 w-4" />
-                          Message
+                          Open Chat
                         </Button>
                       ) : outgoing?.status === 'pending' ? (
                         <>

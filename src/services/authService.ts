@@ -17,8 +17,10 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { callApi } from '@/lib/api/client';
 import { requireAuth, requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
+import type { SecurityQuestionEntry, SecurityQuestionOption } from '@/constants/securityQuestions';
 import type { RegistrationRequest, School } from '@/types';
 
 export interface RegisterPayload {
@@ -192,4 +194,63 @@ export async function syncEmailVerifiedFlag(user: User) {
   if (!user.emailVerified) return;
   const db = requireDb();
   await setDoc(doc(db, 'users', user.uid), { emailVerified: true, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+async function callPublicRecoveryApi<TResponse>(body: Record<string, unknown>): Promise<TResponse> {
+  const res = await fetch('/api/account-recovery', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & TResponse;
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status}).`);
+  }
+  return data;
+}
+
+export async function saveSecurityQuestions(questions: SecurityQuestionEntry[]) {
+  return callApi<{ ok: boolean; selectedQuestionIds: string[] }>('/api/account-recovery', {
+    action: 'saveQuestions',
+    questions,
+  });
+}
+
+export async function getSecurityQuestionsStatus() {
+  return callApi<{ configured: boolean; selectedQuestionIds: string[] }>('/api/account-recovery', {
+    action: 'getQuestionsStatus',
+  });
+}
+
+export async function startAccountRecovery(email: string) {
+  return callPublicRecoveryApi<{
+    sessionId: string | null;
+    questions: SecurityQuestionOption[];
+  }>({
+    action: 'startRecovery',
+    email,
+  });
+}
+
+export async function verifyRecoveryAnswers(
+  sessionId: string,
+  answers: Array<{ questionId: string; answer: string }>
+) {
+  return callPublicRecoveryApi<{ verified: boolean; resetToken: string }>({
+    action: 'verifyAnswers',
+    sessionId,
+    answers,
+  });
+}
+
+export async function completeRecoveryPasswordReset(params: {
+  sessionId: string;
+  resetToken: string;
+  newPassword: string;
+  confirmPassword: string;
+}) {
+  return callPublicRecoveryApi<{ ok: boolean }>({
+    action: 'completePasswordReset',
+    ...params,
+  });
 }
