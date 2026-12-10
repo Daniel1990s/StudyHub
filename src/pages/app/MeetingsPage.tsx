@@ -51,9 +51,24 @@ export function MeetingsPage() {
   const [activeIsHost, setActiveIsHost] = useState(false);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
-  const [videoServer, setVideoServer] = useState<'sfu' | 'p2p'>('sfu');
+  const [videoServer, setVideoServer] = useState<'p2p' | 'sfu'>('p2p');
   const fallbackTriggeredRef = useRef(false);
   const connectedRef = useRef(false);
+
+  // Fast 6-second timeout if LiveKit WebSocket/ICE hangs instead of waiting minutes
+  useEffect(() => {
+    if (activeProvider !== 'livekit' || connectedRef.current) return;
+    const timer = setTimeout(() => {
+      if (!connectedRef.current && !fallbackTriggeredRef.current) {
+        fallbackTriggeredRef.current = true;
+        toast.info('LiveKit connection timed out; switching to fast video room...');
+        setActiveProvider('vdo');
+        setActiveToken(null);
+        setActiveRoomName((prev) => prev || (activeMeetingId ? `studyhub-${activeMeetingId}` : 'studyhub-room'));
+      }
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [activeProvider, activeMeetingId]);
 
   const meetingsQuery = useQuery({
     queryKey: ['meetings', profile?.uid, profile?.schoolId, role],
@@ -104,13 +119,30 @@ export function MeetingsPage() {
     setJoiningId(meetingId);
     fallbackTriggeredRef.current = false;
     connectedRef.current = false;
+
+    // If LiveKit is not configured and we already have the room name, open immediately
+    // while updating meeting status in the background so users don't wait on a cold API call.
+    if (!isLiveKitConfigured && fallbackRoomName) {
+      setActiveRoomName(fallbackRoomName);
+      setActiveMeetingId(meetingId);
+      setActiveIsHost(Boolean(hostId && hostId === profile?.uid));
+      setActiveProvider('vdo');
+      setActiveToken(null);
+      setJoiningId(null);
+
+      void callGenerateLiveKitToken(meetingId)
+        .then(() => qc.invalidateQueries({ queryKey: ['meetings'] }))
+        .catch(() => null);
+      return;
+    }
+
     try {
       const res = await callGenerateLiveKitToken(meetingId);
-      void requestMediaPermissions();
       setActiveRoomName(res.roomName || fallbackRoomName || `studyhub-${meetingId}`);
       setActiveMeetingId(meetingId);
       setActiveIsHost(Boolean(res.isHost || (hostId && hostId === profile?.uid)));
       if (res.provider === 'livekit' && res.token && isLiveKitConfigured) {
+        void requestMediaPermissions();
         setActiveProvider('livekit');
         setActiveToken(res.token);
       } else {
@@ -142,16 +174,16 @@ export function MeetingsPage() {
     setActiveRoomName(null);
     setActiveIsHost(false);
     setActiveMeetingId(null);
-    setVideoServer('sfu');
+    setVideoServer('p2p');
   };
 
   const getEmbedRoomUrl = (roomName: string, isHost: boolean) => {
     const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
     if (videoServer === 'sfu') {
-      return `https://sfu.mirotalk.com/join?room=${cleanRoom}&name=${label}`;
+      return `https://sfu.mirotalk.com/join?room=${cleanRoom}&name=${label}&audio=1&video=1&notify=0`;
     }
-    return `https://p2p.mirotalk.com/join/${cleanRoom}?name=${label}`;
+    return `https://p2p.mirotalk.com/join/${cleanRoom}?name=${label}&audio=1&video=1&notify=0`;
   };
 
   return (
@@ -312,9 +344,9 @@ export function MeetingsPage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setVideoServer((prev) => (prev === 'sfu' ? 'p2p' : 'sfu'))}
+                  onClick={() => setVideoServer((prev) => (prev === 'p2p' ? 'sfu' : 'p2p'))}
                 >
-                  {videoServer === 'sfu' ? 'Switch to P2P Server' : 'Switch to SFU Server'}
+                  {videoServer === 'p2p' ? 'Switch to SFU Server' : 'Switch to P2P Server'}
                 </Button>
                 <a href={getEmbedRoomUrl(activeRoomName, activeIsHost)} target="_blank" rel="noreferrer">
                   <Button size="sm" variant="outline">
