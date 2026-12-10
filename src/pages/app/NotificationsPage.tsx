@@ -99,7 +99,10 @@ export function NotificationsPage() {
     if (t === 'study_group' || type === 'study_group_invite' || type === 'new_study_group') {
       return { route: '/app/groups', label: 'Study Groups' };
     }
-    if (t === 'conversation' || type === 'new_direct_message' || type === 'new_group_message') {
+    if (t === 'chat_request' || type === 'chat_request' || type === 'chat_request_canceled' || type === 'chat_request_declined') {
+      return { route: '/app/messages?tab=requests', label: 'Chat Requests' };
+    }
+    if (type === 'chat_request_accepted' || t === 'conversation' || type === 'new_direct_message' || type === 'new_group_message') {
       return { route: '/app/messages', label: 'Messages' };
     }
     if (t === 'admin_approvals' || t === 'registration' || type === 'new_registration' || type === 'registration_request') {

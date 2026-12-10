@@ -40,6 +40,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         updates[`unreadCounts.${recipientId}`] = FieldValue.increment(1);
       }
       await convRef.update(updates);
+
+      // Unarchive / restore deleted thread on incoming message unless muted
+      await Promise.all(
+        recipients.map(async (recipientId) => {
+          const prefRef = db.collection('conversationPreferences').doc(`${conversationId}_${recipientId}`);
+          const prefSnap = await prefRef.get();
+          if (!prefSnap.exists) return;
+          const pref = prefSnap.data() ?? {};
+          const patch: Record<string, unknown> = {};
+          if (pref.isArchived === true && pref.isMuted !== true) {
+            patch.isArchived = false;
+          }
+          if (pref.isDeleted === true) {
+            patch.isDeleted = false;
+          }
+          if (Object.keys(patch).length > 0) {
+            patch.updatedAt = FieldValue.serverTimestamp();
+            await prefRef.set(patch, { merge: true });
+          }
+        })
+      );
     }
 
     return res.json({ updated: recipients.length });

@@ -1,5 +1,6 @@
 import {
   addDoc,
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -297,6 +298,14 @@ export async function blockUser(myUid: string, targetUid: string) {
   const db = requireDb();
   await updateDoc(doc(db, 'users', myUid), {
     blockedUserIds: arrayUnion(targetUid),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function unblockUser(myUid: string, targetUid: string) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'users', myUid), {
+    blockedUserIds: arrayRemove(targetUid),
     updatedAt: serverTimestamp(),
   });
 }

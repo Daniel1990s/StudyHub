@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canDeleteMessageForEveryone,
   canMessageUser,
+  MESSAGE_DELETE_FOR_EVERYONE_LIMIT_MS,
+  validateChatAttachment,
   validateChatRequestCancel,
   validateChatRequestResponse,
   validateChatRequestSend,
@@ -169,5 +172,56 @@ describe('Chat Request Workflow & Authorization', () => {
 
     expect(canMessageUser(sender, recipient, false).allowed).toBe(false);
     expect(canMessageUser(sender, recipient, true).allowed).toBe(true);
+
+    // Blocking overrides accepted connection
+    expect(
+      canMessageUser({ ...sender, blockedUserIds: [userB] }, recipient, true).allowed
+    ).toBe(false);
+    expect(
+      canMessageUser(sender, { ...recipient, blockedUserIds: [userA] }, true).allowed
+    ).toBe(false);
+  });
+
+  it('enforces ownership and 15-minute window for delete-for-everyone', () => {
+    const now = 1_700_000_000_000;
+    expect(
+      canDeleteMessageForEveryone({
+        senderId: userA,
+        callerUid: userA,
+        createdAtMs: now - 5 * 60 * 1000,
+        nowMs: now,
+      }).allowed
+    ).toBe(true);
+
+    // Non-owner rejected
+    expect(
+      canDeleteMessageForEveryone({
+        senderId: userA,
+        callerUid: userB,
+        createdAtMs: now - 1000,
+        nowMs: now,
+      }).allowed
+    ).toBe(false);
+
+    // Expired (> 15 min) rejected
+    expect(
+      canDeleteMessageForEveryone({
+        senderId: userA,
+        callerUid: userA,
+        createdAtMs: now - (MESSAGE_DELETE_FOR_EVERYONE_LIMIT_MS + 1000),
+        nowMs: now,
+      }).allowed
+    ).toBe(false);
+  });
+
+  it('validates chat attachment MIME types and 15 MB size limit', () => {
+    const validPdf = new File(['hello'], 'notes.pdf', { type: 'application/pdf' });
+    expect(validateChatAttachment(validPdf).allowed).toBe(true);
+
+    const badExe = new File(['MZ'], 'virus.exe', { type: 'application/x-msdownload' });
+    expect(validateChatAttachment(badExe).allowed).toBe(false);
+
+    const oversized = { size: 16 * 1024 * 1024, type: 'image/png' } as File;
+    expect(validateChatAttachment(oversized).allowed).toBe(false);
   });
 });

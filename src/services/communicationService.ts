@@ -1,5 +1,6 @@
 import {
   addDoc,
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -21,7 +22,58 @@ import {
 import { callApi } from '@/lib/api/client';
 import { requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
-import type { AppNotification, ChatMessage, ChatRequest, Conversation, Meeting, PostAttachment, UserProfile } from '@/types';
+import type {
+  AppNotification,
+  ChatMessage,
+  ChatMessageReply,
+  ChatRequest,
+  Conversation,
+  ConversationPreference,
+  Meeting,
+  PostAttachment,
+  UserProfile,
+} from '@/types';
+
+export const ALLOWED_CHAT_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'text/plain',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+export const MAX_CHAT_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+export const MESSAGE_DELETE_FOR_EVERYONE_LIMIT_MS = 15 * 60 * 1000;
+
+export function validateChatAttachment(file: File): { allowed: boolean; reason?: string } {
+  if (file.size > MAX_CHAT_ATTACHMENT_BYTES) {
+    return { allowed: false, reason: 'File size exceeds the 15 MB limit.' };
+  }
+  if (file.type && !ALLOWED_CHAT_MIME_TYPES.has(file.type)) {
+    return { allowed: false, reason: 'Unsupported file type. Allowed: images, PDF, TXT, DOCX, PPTX, XLSX.' };
+  }
+  return { allowed: true };
+}
+
+export function canDeleteMessageForEveryone(params: {
+  senderId: string;
+  callerUid: string;
+  createdAtMs: number;
+  nowMs?: number;
+}): { allowed: boolean; reason?: string } {
+  if (params.senderId !== params.callerUid) {
+    return { allowed: false, reason: 'You can only delete your own messages for everyone.' };
+  }
+  const now = params.nowMs ?? Date.now();
+  if (params.createdAtMs > 0 && now - params.createdAtMs > MESSAGE_DELETE_FOR_EVERYONE_LIMIT_MS) {
+    return { allowed: false, reason: 'Messages can only be deleted for everyone within 15 minutes of sending.' };
+  }
+  return { allowed: true };
+}
 
 export function canMessageUser(
   sender: Pick<UserProfile, 'uid' | 'schoolId' | 'blockedUserIds' | 'connectionIds'> & { role?: UserProfile['role'] },
@@ -141,11 +193,16 @@ export async function sendChatMessage(params: {
   sender: UserProfile;
   text: string;
   file?: File | null;
+  replyTo?: ChatMessageReply | null;
 }) {
   const db = requireDb();
   const attachments: PostAttachment[] = [];
 
   if (params.file) {
+    const check = validateChatAttachment(params.file);
+    if (!check.allowed) {
+      throw new Error(check.reason ?? 'Invalid attachment.');
+    }
     const uploaded = await uploadFileToStorage(params.file, `messages/${params.conversationId}`);
     attachments.push({
       name: params.file.name,
@@ -159,13 +216,25 @@ export async function sendChatMessage(params: {
   const msgType = attachments.length > 0 ? (attachments[0].contentType.startsWith('image/') ? 'image' : 'file') : 'text';
 
   await addDoc(collection(db, 'conversations', params.conversationId, 'messages'), {
+    conversationId: params.conversationId,
     senderId: params.sender.uid,
     senderName: params.sender.fullName,
     text: params.text,
     attachments,
     messageType: msgType,
+    ...(params.replyTo
+      ? {
+          replyTo: {
+            id: params.replyTo.id,
+            senderId: params.replyTo.senderId,
+            senderName: params.replyTo.senderName ?? '',
+            text: params.replyTo.text.slice(0, 200),
+          },
+        }
+      : {}),
     readBy: [params.sender.uid],
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   });
 
   await updateDoc(doc(db, 'conversations', params.conversationId), {
@@ -298,6 +367,12 @@ export async function sendChatRequest(sender: UserProfile, recipient: UserProfil
       tx.set(outRef, payload);
     }
   });
+
+  void callApi('/api/chat-actions', {
+    action: 'notifyChatRequest',
+    requestId: reqId,
+    event: 'sent',
+  }).catch(() => null);
 }
 
 export async function cancelChatRequest(requestId: string, callerUid: string) {
@@ -323,6 +398,12 @@ export async function cancelChatRequest(requestId: string, callerUid: string) {
       updatedAt: serverTimestamp(),
     });
   });
+
+  void callApi('/api/chat-actions', {
+    action: 'notifyChatRequest',
+    requestId,
+    event: 'canceled',
+  }).catch(() => null);
 }
 
 export async function respondToChatRequest(
@@ -352,6 +433,12 @@ export async function respondToChatRequest(
       updatedAt: serverTimestamp(),
     });
   });
+
+  void callApi('/api/chat-actions', {
+    action: 'notifyChatRequest',
+    requestId: req.id,
+    event: decision,
+  }).catch(() => null);
 
   if (decision !== 'accepted') return null;
 
@@ -385,6 +472,54 @@ export async function markConversationRead(conversationId: string, uid: string) 
   });
 }
 
+export async function markConversationUnread(conversationId: string, uid: string) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    [`unreadCounts.${uid}`]: 1,
+  });
+}
+
+export function subscribeToConversationPreferences(
+  uid: string,
+  onData: (prefs: Record<string, ConversationPreference>) => void
+): Unsubscribe {
+  const db = requireDb();
+  const q = query(collection(db, 'conversationPreferences'), where('userId', '==', uid), limit(100));
+  return onSnapshot(q, (snap) => {
+    const map: Record<string, ConversationPreference> = {};
+    for (const d of snap.docs) {
+      const data = { id: d.id, ...d.data() } as ConversationPreference;
+      map[data.conversationId] = data;
+    }
+    onData(map);
+  });
+}
+
+export async function setConversationPreference(
+  conversationId: string,
+  uid: string,
+  patch: Partial<Pick<ConversationPreference, 'isPinned' | 'isArchived' | 'isMuted' | 'isDeleted'>>
+) {
+  const db = requireDb();
+  const prefId = `${conversationId}_${uid}`;
+  await setDoc(
+    doc(db, 'conversationPreferences', prefId),
+    {
+      userId: uid,
+      conversationId,
+      isPinned: false,
+      isArchived: false,
+      isMuted: false,
+      isDeleted: false,
+      ...patch,
+      ...(patch.isArchived ? { archivedAt: serverTimestamp() } : {}),
+      ...(patch.isDeleted ? { deletedAt: serverTimestamp() } : {}),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export async function markMessagesAsSeen(conversationId: string, uid: string, messageIds: string[]) {
   if (messageIds.length === 0) return;
   const db = requireDb();
@@ -397,12 +532,121 @@ export async function markMessagesAsSeen(conversationId: string, uid: string, me
   await batch.commit();
 }
 
-export async function softDeleteChatMessage(conversationId: string, messageId: string) {
+export async function editChatMessage(conversationId: string, messageId: string, callerUid: string, nextText: string) {
+  const trimmed = nextText.trim();
+  if (!trimmed) {
+    throw new Error('Message cannot be empty.');
+  }
+  const db = requireDb();
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(msgRef);
+    if (!snap.exists()) throw new Error('Message not found.');
+    const data = snap.data() as ChatMessage;
+    if (data.senderId !== callerUid) {
+      throw new Error('You can only edit your own messages.');
+    }
+    if (data.deletedForEveryone || data.deletedAt) {
+      throw new Error('Cannot edit a deleted message.');
+    }
+    tx.update(msgRef, {
+      text: trimmed,
+      editedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function deleteChatMessageForSelf(conversationId: string, messageId: string, uid: string) {
   const db = requireDb();
   await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
-    text: '[Message removed]',
-    deletedAt: serverTimestamp(),
+    deletedFor: arrayUnion(uid),
   });
+}
+
+export async function softDeleteChatMessage(conversationId: string, messageId: string, callerUid?: string) {
+  const db = requireDb();
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(msgRef);
+    if (!snap.exists()) throw new Error('Message not found.');
+    const data = snap.data() as ChatMessage;
+    if (callerUid) {
+      const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+      const createdAtMs = typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : 0;
+      const check = canDeleteMessageForEveryone({
+        senderId: data.senderId,
+        callerUid,
+        createdAtMs,
+      });
+      if (!check.allowed) {
+        throw new Error(check.reason ?? 'Cannot delete message for everyone.');
+      }
+    }
+    tx.update(msgRef, {
+      text: '[This message was deleted]',
+      attachments: [],
+      deletedForEveryone: true,
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function toggleMessageReaction(conversationId: string, messageId: string, uid: string, emoji: string) {
+  const db = requireDb();
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(msgRef);
+    if (!snap.exists()) throw new Error('Message not found.');
+    const data = snap.data() as ChatMessage;
+    const reactions: Record<string, string[]> = { ...(data.reactions ?? {}) };
+    const current = new Set(reactions[emoji] ?? []);
+    if (current.has(uid)) {
+      current.delete(uid);
+    } else {
+      current.add(uid);
+    }
+    if (current.size === 0) {
+      delete reactions[emoji];
+    } else {
+      reactions[emoji] = Array.from(current);
+    }
+    tx.update(msgRef, {
+      reactions,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function removeChatConnection(myUid: string, targetUid: string) {
+  try {
+    await callApi('/api/chat-actions', {
+      action: 'removeConnection',
+      targetUid,
+    });
+    return;
+  } catch {
+    // Fallback to client-side cleanup if API route is unavailable locally
+    const db = requireDb();
+    await updateDoc(doc(db, 'users', myUid), {
+      connectionIds: arrayRemove(targetUid),
+      updatedAt: serverTimestamp(),
+    });
+    const reqIds = [`${myUid}_${targetUid}`, `${targetUid}_${myUid}`];
+    await Promise.all(
+      reqIds.map(async (reqId) => {
+        const ref = doc(db, 'chatRequests', reqId);
+        const snap = await getDoc(ref).catch(() => null);
+        if (snap?.exists() && snap.data()?.status === 'accepted') {
+          await deleteDoc(ref).catch(() => null);
+        }
+      })
+    );
+  }
 }
 
 // Notifications

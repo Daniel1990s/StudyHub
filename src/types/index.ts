@@ -275,6 +275,13 @@ export interface ChatRequest {
   updatedAt: unknown;
 }
 
+export interface ChatMessageReply {
+  id: string;
+  senderId: string;
+  senderName?: string;
+  text: string;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -283,10 +290,28 @@ export interface ChatMessage {
   text: string;
   attachments?: PostAttachment[];
   messageType: 'text' | 'image' | 'file' | 'system';
+  replyTo?: ChatMessageReply;
+  reactions?: Record<string, string[]>;
   readBy?: string[];
+  deletedFor?: string[];
+  deletedForEveryone?: boolean;
   createdAt: unknown;
+  updatedAt?: unknown;
   editedAt?: unknown;
   deletedAt?: unknown;
+}
+
+export interface ConversationPreference {
+  id: string;
+  userId: string;
+  conversationId: string;
+  isPinned: boolean;
+  isArchived: boolean;
+  isMuted: boolean;
+  isDeleted: boolean;
+  archivedAt?: unknown;
+  deletedAt?: unknown;
+  updatedAt: unknown;
 }
 
 export interface AppNotification {

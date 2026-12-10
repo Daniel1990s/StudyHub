@@ -3,24 +3,39 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  Archive,
+  ArchiveRestore,
+  Ban,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
+  Copy,
+  Edit2,
+  Flag,
   GraduationCap,
   GripVertical,
   Loader2,
+  MailWarning,
   Maximize2,
   MessageSquare,
   Minimize2,
+  MoreVertical,
   PanelBottom,
   PanelLeft,
   PanelRight,
   PanelTop,
   Paperclip,
+  Pin,
+  PinOff,
   Plus,
+  Reply,
   Search,
   Send,
   Smile,
+  SmilePlus,
   Trash2,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -34,30 +49,49 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { blockUser, submitReport, unblockUser } from '@/services/communityService';
 import {
+  canDeleteMessageForEveryone,
   cancelChatRequest,
   canMessageUser,
   createConversation,
+  deleteChatMessageForSelf,
+  editChatMessage,
   fetchApprovedChatDirectory,
   markConversationRead,
+  markConversationUnread,
   markMessagesAsSeen,
+  removeChatConnection,
   respondToChatRequest,
   sendChatMessage,
   sendChatRequest,
+  setConversationPreference,
   softDeleteChatMessage,
+  subscribeToConversationPreferences,
   subscribeToConversations,
   subscribeToIncomingChatRequests,
   subscribeToMessages,
   subscribeToOutgoingChatRequests,
+  toggleMessageReaction,
 } from '@/services/communicationService';
 import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import type { ChatMessage, ChatRequest, Conversation, UserProfile } from '@/types';
+import type { ChatMessage, ChatRequest, Conversation, ConversationPreference, UserProfile } from '@/types';
 
 type DockPosition = 'left' | 'top' | 'right' | 'bottom';
-type ChatFilterTab = 'all' | 'direct' | 'group' | 'requests' | 'people';
+type ChatFilterTab = 'all' | 'unread' | 'pinned' | 'archived' | 'direct' | 'group' | 'requests' | 'people';
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const REPORT_REASONS = [
+  'Harassment or bullying',
+  'Spam',
+  'Inappropriate content',
+  'Impersonation',
+  'Other',
+] as const;
 
 const CHAT_EMOJIS = [
   '😀', '😄', '😂', '🥰', '😍', '🤩', '😎', '😌', '🤗', '🤝',
@@ -66,12 +100,13 @@ const CHAT_EMOJIS = [
 ];
 
 export function MessagesPage() {
-  const { profile } = useAuth();
+  const { profile, refreshAuth } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationsLoaded, setConversationsLoaded] = useState(false);
+  const [convPrefs, setConvPrefs] = useState<Record<string, ConversationPreference>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
@@ -80,10 +115,36 @@ export function MessagesPage() {
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [reactionTargetMsgId, setReactionTargetMsgId] = useState<string | null>(null);
+  const [deleteMsgTarget, setDeleteMsgTarget] = useState<ChatMessage | null>(null);
+  const [deleteMsgBusy, setDeleteMsgBusy] = useState(false);
+  const [threadSearchOpen, setThreadSearchOpen] = useState(false);
+  const [threadSearchQuery, setThreadSearchQuery] = useState('');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [deleteConvConfirmOpen, setDeleteConvConfirmOpen] = useState(false);
+  const [blockConvConfirmOpen, setBlockConvConfirmOpen] = useState(false);
+  const [removeConnConfirmOpen, setRemoveConnConfirmOpen] = useState(false);
+  const [reportConvOpen, setReportConvOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
+  const [reportDescription, setReportDescription] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [chatTab, setChatTab] = useState<ChatFilterTab>(() => {
     const tabParam = searchParams.get('tab');
-    return tabParam === 'requests' || tabParam === 'people' || tabParam === 'direct' || tabParam === 'group' ? tabParam : 'all';
+    return tabParam === 'requests' ||
+      tabParam === 'people' ||
+      tabParam === 'direct' ||
+      tabParam === 'group' ||
+      tabParam === 'unread' ||
+      tabParam === 'pinned' ||
+      tabParam === 'archived'
+      ? tabParam
+      : 'all';
   });
   const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
   const [cancelTargetReq, setCancelTargetReq] = useState<ChatRequest | null>(null);
@@ -149,15 +210,45 @@ export function MessagesPage() {
     if (!profile?.uid) return;
     const u1 = subscribeToIncomingChatRequests(profile.uid, setIncomingReqs);
     const u2 = subscribeToOutgoingChatRequests(profile.uid, setOutgoingReqs);
+    const u3 = subscribeToConversationPreferences(profile.uid, setConvPrefs);
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [profile?.uid]);
 
   useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  useEffect(() => {
+    setReplyingTo(null);
+    setEditingMsg(null);
+    setReactionTargetMsgId(null);
+    setThreadSearchOpen(false);
+    setThreadSearchQuery('');
+    setHeaderMenuOpen(false);
+  }, [activeId]);
+
+  useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'requests' || tabParam === 'people' || tabParam === 'direct' || tabParam === 'group' || tabParam === 'all') {
+    if (
+      tabParam === 'requests' ||
+      tabParam === 'people' ||
+      tabParam === 'direct' ||
+      tabParam === 'group' ||
+      tabParam === 'unread' ||
+      tabParam === 'pinned' ||
+      tabParam === 'archived' ||
+      tabParam === 'all'
+    ) {
       setChatTab(tabParam);
       if (tabParam === 'requests' && minimized) {
         setMinimized(false);
@@ -263,9 +354,18 @@ export function MessagesPage() {
         sender: profile,
         text: text.trim(),
         file,
+        replyTo: replyingTo
+          ? {
+              id: replyingTo.id,
+              senderId: replyingTo.senderId,
+              senderName: replyingTo.senderName,
+              text: replyingTo.text,
+            }
+          : null,
       });
       setText('');
       setFile(null);
+      setReplyingTo(null);
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
@@ -332,7 +432,16 @@ export function MessagesPage() {
 
   const filteredConversations = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
-    return deduplicatedConversations.filter((c) => {
+    const list = deduplicatedConversations.filter((c) => {
+      const pref = convPrefs[c.id];
+      if (pref?.isDeleted) return false;
+      if (chatTab === 'archived') {
+        if (!pref?.isArchived) return false;
+      } else {
+        if (pref?.isArchived) return false;
+      }
+      if (chatTab === 'unread' && !(profile?.uid && (c.unreadCounts?.[profile.uid] ?? 0) > 0)) return false;
+      if (chatTab === 'pinned' && !pref?.isPinned) return false;
       if (chatTab === 'direct' && c.type !== 'direct') return false;
       if (chatTab === 'group' && c.type !== 'group') return false;
       if (!q) return true;
@@ -342,7 +451,12 @@ export function MessagesPage() {
         (c.lastMessage ?? '').toLowerCase().includes(q)
       );
     });
-  }, [deduplicatedConversations, chatTab, chatSearch, usersMap, profile?.uid]);
+    return [...list].sort((a, b) => {
+      const aPinned = convPrefs[a.id]?.isPinned ? 1 : 0;
+      const bPinned = convPrefs[b.id]?.isPinned ? 1 : 0;
+      return bPinned - aPinned;
+    });
+  }, [deduplicatedConversations, convPrefs, chatTab, chatSearch, usersMap, profile?.uid]);
 
   const otherPeople = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
@@ -571,7 +685,18 @@ export function MessagesPage() {
               {(
                 [
                   { id: 'all', label: 'All' },
-                  { id: 'direct', label: 'Contacts' },
+                  {
+                    id: 'unread',
+                    label: 'Unread',
+                    badge: deduplicatedConversations.filter(
+                      (c) =>
+                        !convPrefs[c.id]?.isDeleted &&
+                        !convPrefs[c.id]?.isArchived &&
+                        Boolean(profile?.uid && (c.unreadCounts?.[profile.uid] ?? 0) > 0)
+                    ).length,
+                  },
+                  { id: 'pinned', label: 'Pinned' },
+                  { id: 'archived', label: 'Archived' },
                   { id: 'group', label: 'Groups' },
                   { id: 'requests', label: 'Requests', badge: pendingIncoming.length },
                   { id: 'people', label: 'People' },
@@ -927,6 +1052,7 @@ export function MessagesPage() {
             {filteredConversations.map((c) => {
             const meta = resolveConversationMeta(c);
             const unread = profile?.uid ? c.unreadCounts?.[profile.uid] ?? 0 : 0;
+            const pref = convPrefs[c.id];
             return (
               <div
                 key={c.id}
@@ -980,11 +1106,23 @@ export function MessagesPage() {
                   </div>
                   <div className="mt-0.5 flex items-center justify-between gap-2">
                     <p className="truncate text-xs text-muted-foreground">{c.lastMessage || 'No messages yet'}</p>
-                    {unread > 0 && (
-                      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
-                        {unread > 99 ? '99+' : unread}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {pref?.isPinned && (
+                        <span title="Pinned">
+                          <Pin className="h-3 w-3 text-primary" />
+                        </span>
+                      )}
+                      {pref?.isMuted && (
+                        <span title="Muted">
+                          <BellOff className="h-3 w-3 text-muted-foreground" />
+                        </span>
+                      )}
+                      {unread > 0 && (
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+                          {unread > 99 ? '99+' : unread}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1082,6 +1220,31 @@ export function MessagesPage() {
     </div>
   );
 
+  const activePref = activeConv ? convPrefs[activeConv.id] : undefined;
+  const activeOtherUser = activeMeta?.otherUid ? usersMap[activeMeta.otherUid] : undefined;
+  const isBlockedByMe = Boolean(activeMeta?.otherUid && profile?.blockedUserIds?.includes(activeMeta.otherUid));
+  const isBlockedByOther = Boolean(activeOtherUser && profile?.uid && activeOtherUser.blockedUserIds?.includes(profile.uid));
+  const isBlockedEither = isBlockedByMe || isBlockedByOther;
+  const isDirectConnected = Boolean(
+    activeMeta?.otherUid &&
+      (incomingReqs.some((r) => r.fromUid === activeMeta.otherUid && r.status === 'accepted') ||
+        outgoingReqs.some((r) => r.toUid === activeMeta.otherUid && r.status === 'accepted') ||
+        profile?.connectionIds?.includes(activeMeta.otherUid) ||
+        activeOtherUser?.connectionIds?.includes(profile?.uid ?? ''))
+  );
+
+  const visibleMessages = useMemo(() => {
+    const q = threadSearchQuery.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (profile?.uid && m.deletedFor?.includes(profile.uid)) return false;
+      if (!q) return true;
+      return (
+        (m.text ?? '').toLowerCase().includes(q) ||
+        (m.senderName ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [messages, profile?.uid, threadSearchQuery]);
+
   const threadPanel = (
     <div className="flex flex-1 min-w-0 min-h-0 flex-col rounded-xl border border-border bg-card overflow-hidden">
       {!activeConv || !activeMeta ? (
@@ -1094,29 +1257,240 @@ export function MessagesPage() {
         </div>
       ) : (
         <>
-          <div className="border-b border-border px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="border-b border-border px-4 py-2.5 flex items-center justify-between gap-2">
             {activeMeta.otherUid ? (
               <Link to={`/app/users/${activeMeta.otherUid}`} className="flex items-center gap-3 min-w-0 group">
                 <Avatar src={activeMeta.photoURL} name={activeMeta.displayName} size="sm" online={activeMeta.online} />
                 <div className="min-w-0">
-                  <h2 className="font-semibold text-sm truncate group-hover:underline">{activeMeta.displayName}</h2>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-semibold text-sm truncate group-hover:underline">{activeMeta.displayName}</h2>
+                    {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
+                    {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
-                    {activeMeta.online ? 'Online · Click to view profile' : 'Click to view profile'}
+                    {activeMeta.online ? 'Online' : 'Offline'} · Click to view profile
                   </p>
                 </div>
               </Link>
             ) : (
               <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-primary">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-primary shrink-0">
                   <Users className="h-4 w-4" />
                 </span>
-                <div>
-                  <h2 className="font-semibold text-sm truncate">{activeMeta.displayName}</h2>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-semibold text-sm truncate">{activeMeta.displayName}</h2>
+                    {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
+                    {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                  </div>
                   <p className="text-[11px] text-muted-foreground">{activeConv.participantIds.length} members</p>
                 </div>
               </div>
             )}
+
+            <div className="flex items-center gap-1 shrink-0">
+              <Button
+                type="button"
+                size="icon"
+                variant={threadSearchOpen ? 'secondary' : 'ghost'}
+                aria-label="Search conversation"
+                title="Search conversation"
+                onClick={() => setThreadSearchOpen((prev) => !prev)}
+              >
+                <Search className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={activePref?.isMuted ? 'Unmute notifications' : 'Mute notifications'}
+                title={activePref?.isMuted ? 'Unmute notifications' : 'Mute notifications'}
+                onClick={() => {
+                  if (!profile) return;
+                  const next = !activePref?.isMuted;
+                  void setConversationPreference(activeConv.id, profile.uid, { isMuted: next })
+                    .then(() => toast.success(next ? 'Conversation muted.' : 'Conversation unmuted.'))
+                    .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                }}
+              >
+                {activePref?.isMuted ? <BellOff className="h-4 w-4 text-primary" /> : <Bell className="h-4 w-4" />}
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={activePref?.isPinned ? 'Unpin conversation' : 'Pin conversation'}
+                title={activePref?.isPinned ? 'Unpin conversation' : 'Pin conversation'}
+                onClick={() => {
+                  if (!profile) return;
+                  const next = !activePref?.isPinned;
+                  void setConversationPreference(activeConv.id, profile.uid, { isPinned: next })
+                    .then(() => toast.success(next ? 'Conversation pinned.' : 'Conversation unpinned.'))
+                    .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                }}
+              >
+                {activePref?.isPinned ? <PinOff className="h-4 w-4 text-primary" /> : <Pin className="h-4 w-4" />}
+              </Button>
+
+              <div ref={headerMenuRef} className="relative">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Conversation options"
+                  title="Conversation options"
+                  onClick={() => setHeaderMenuOpen((prev) => !prev)}
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+                {headerMenuOpen && (
+                  <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl space-y-0.5">
+                    {activeMeta.otherUid && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          navigate(`/app/users/${activeMeta.otherUid}`);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        View Profile
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setThreadSearchOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      Search Conversation
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!profile) return;
+                        setHeaderMenuOpen(false);
+                        const next = !activePref?.isArchived;
+                        void setConversationPreference(activeConv.id, profile.uid, { isArchived: next })
+                          .then(() => {
+                            toast.success(next ? 'Conversation archived.' : 'Conversation restored.');
+                            if (next) setActiveId(null);
+                          })
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                    >
+                      {activePref?.isArchived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                      {activePref?.isArchived ? 'Unarchive Conversation' : 'Archive Conversation'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!profile) return;
+                        setHeaderMenuOpen(false);
+                        void markConversationUnread(activeConv.id, profile.uid)
+                          .then(() => {
+                            toast.success('Marked conversation as unread.');
+                            setActiveId(null);
+                          })
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                    >
+                      <MailWarning className="h-3.5 w-3.5" />
+                      Mark as Unread
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setDeleteConvConfirmOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Conversation
+                    </button>
+                    {activeMeta.otherUid && (
+                      <>
+                        <div className="my-1 border-t border-border" />
+                        {isDirectConnected && !isBlockedEither && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setRemoveConnConfirmOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                          >
+                            <UserMinus className="h-3.5 w-3.5" />
+                            Remove Connection
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setBlockConvConfirmOpen(true);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          {isBlockedByMe ? 'Unblock User' : 'Block User'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setReportConvOpen(true);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                          Report User
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+
+          {threadSearchOpen && (
+            <div className="flex items-center gap-2 border-b border-border bg-secondary/30 px-3 py-2">
+              <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <Input
+                value={threadSearchQuery}
+                onChange={(e) => setThreadSearchQuery(e.target.value)}
+                placeholder="Search in conversation..."
+                className="h-7 text-xs"
+                autoFocus
+              />
+              {threadSearchQuery && (
+                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                  {visibleMessages.length} match{visibleMessages.length === 1 ? '' : 'es'}
+                </span>
+              )}
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label="Close search"
+                onClick={() => {
+                  setThreadSearchOpen(false);
+                  setThreadSearchQuery('');
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
 
           <div
             ref={messagesContainerRef}
@@ -1127,68 +1501,242 @@ export function MessagesPage() {
               isAtBottomRef.current = atBottom;
               if (atBottom) setHasNewBelow(false);
             }}
-            className="relative flex-1 overflow-y-auto p-4 space-y-2.5 bg-secondary/10"
+            className="relative flex-1 overflow-y-auto p-4 space-y-3 bg-secondary/10"
           >
-            {messages.map((m) => {
-              const isMine = m.senderId === profile?.uid;
-              return (
-                <div key={m.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                  <div
-                    className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
-                      isMine
-                        ? 'bg-primary text-primary-foreground rounded-br-sm'
-                        : 'bg-card border border-border text-foreground rounded-bl-sm'
-                    }`}
-                  >
-                    {!isMine && activeConv.type === 'group' && (
-                      <Link
-                        to={`/app/users/${m.senderId}`}
-                        className="text-[11px] font-semibold text-primary hover:underline mb-0.5 block"
-                      >
-                        {m.senderName}
-                      </Link>
-                    )}
-                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
-                    {m.attachments?.map((a) => (
-                      <a
-                        key={a.url}
-                        href={a.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1.5 block text-xs underline"
-                      >
-                        {a.name}
-                      </a>
-                    ))}
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                    <span>{formatRelativeTime(m.createdAt)}</span>
-                    {isMine &&
-                      ((m.readBy ?? []).some((id) => id !== profile?.uid) ? (
-                        <span title="Seen">
-                          <CheckCheck className="h-3.5 w-3.5 text-primary" />
-                        </span>
+            {visibleMessages.length === 0 ? (
+              <div className="flex h-full items-center justify-center py-8 text-center">
+                <p className="text-xs text-muted-foreground">
+                  {threadSearchQuery.trim()
+                    ? 'No messages match your search.'
+                    : 'No messages yet. Say hello!'}
+                </p>
+              </div>
+            ) : (
+              visibleMessages.map((m) => {
+                const isMine = m.senderId === profile?.uid;
+                const isDeletedAll = Boolean(m.deletedForEveryone || m.deletedAt);
+                const reactionEntries = Object.entries(m.reactions ?? {}).filter(([, uids]) => uids.length > 0);
+                return (
+                  <div key={m.id} className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                    <div
+                      className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
+                        isDeletedAll
+                          ? 'bg-secondary/60 border border-border text-muted-foreground italic'
+                          : isMine
+                            ? 'bg-primary text-primary-foreground rounded-br-sm'
+                            : 'bg-card border border-border text-foreground rounded-bl-sm'
+                      }`}
+                    >
+                      {!isMine && activeConv.type === 'group' && (
+                        <Link
+                          to={`/app/users/${m.senderId}`}
+                          className="text-[11px] font-semibold text-primary hover:underline mb-0.5 block"
+                        >
+                          {m.senderName}
+                        </Link>
+                      )}
+                      {m.replyTo && !isDeletedAll && (
+                        <div
+                          className={`mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11px] ${
+                            isMine
+                              ? 'border-primary-foreground/60 bg-black/15 text-primary-foreground/90'
+                              : 'border-primary bg-secondary/60 text-muted-foreground'
+                          }`}
+                        >
+                          <span className="font-semibold block truncate">
+                            {m.replyTo.senderName || 'Message'}
+                          </span>
+                          <span className="line-clamp-2">{m.replyTo.text || 'Attachment'}</span>
+                        </div>
+                      )}
+                      {editingMsg?.id === m.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!profile) return;
+                            setEditSaving(true);
+                            void editChatMessage(activeConv.id, m.id, profile.uid, editText)
+                              .then(() => {
+                                setEditingMsg(null);
+                                setEditText('');
+                                toast.success('Message updated.');
+                              })
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)))
+                              .finally(() => setEditSaving(false));
+                          }}
+                          className="space-y-1.5 min-w-[180px]"
+                        >
+                          <Input
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            className="h-7 text-xs bg-background text-foreground"
+                            autoFocus
+                          />
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => {
+                                setEditingMsg(null);
+                                setEditText('');
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                            <Button type="submit" size="sm" variant="secondary" className="h-6 px-2 text-[11px]" disabled={editSaving}>
+                              {editSaving ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Save'}
+                            </Button>
+                          </div>
+                        </form>
                       ) : (
-                        <span title="Delivered">
-                          <Check className="h-3.5 w-3.5 text-muted-foreground" />
-                        </span>
-                      ))}
-                    {isMine && !m.deletedAt && (
-                      <button
-                        type="button"
-                        aria-label="Delete message"
-                        onClick={() => void softDeleteChatMessage(activeConv.id, m.id)}
-                        className="hover:text-destructive"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                      )}
+                      {!isDeletedAll &&
+                        m.attachments?.map((a) => (
+                          <a
+                            key={a.url}
+                            href={a.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1.5 block text-xs underline"
+                          >
+                            {a.name}
+                          </a>
+                        ))}
+                    </div>
+
+                    {reactionEntries.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {reactionEntries.map(([emoji, uids]) => {
+                          const reacted = Boolean(profile?.uid && uids.includes(profile.uid));
+                          return (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => {
+                                if (!profile) return;
+                                void toggleMessageReaction(activeConv.id, m.id, profile.uid, emoji).catch((err) =>
+                                  toast.error(getFriendlyErrorMessage(err))
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition-colors ${
+                                reacted
+                                  ? 'border-primary bg-primary/15 text-primary'
+                                  : 'border-border bg-card text-muted-foreground hover:bg-secondary'
+                              }`}
+                            >
+                              <span>{emoji}</span>
+                              <span>{uids.length}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
+
+                    {reactionTargetMsgId === m.id && !isDeletedAll && (
+                      <div className="mt-1 flex items-center gap-1 rounded-full border border-border bg-popover px-2 py-1 shadow-md">
+                        {QUICK_REACTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              if (!profile) return;
+                              setReactionTargetMsgId(null);
+                              void toggleMessageReaction(activeConv.id, m.id, profile.uid, emoji).catch((err) =>
+                                toast.error(getFriendlyErrorMessage(err))
+                              );
+                            }}
+                            className="rounded-full p-1 text-sm hover:bg-secondary transition-transform hover:scale-110"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                      <span>{formatRelativeTime(m.createdAt)}</span>
+                      {Boolean(m.editedAt) && !isDeletedAll && <span>· edited</span>}
+                      {isMine &&
+                        ((m.readBy ?? []).some((id) => id !== profile?.uid) ? (
+                          <span title="Seen">
+                            <CheckCheck className="h-3.5 w-3.5 text-primary" />
+                          </span>
+                        ) : (
+                          <span title="Delivered">
+                            <Check className="h-3.5 w-3.5 text-muted-foreground" />
+                          </span>
+                        ))}
+
+                      {!isDeletedAll && (
+                        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            aria-label="Reply to message"
+                            title="Reply"
+                            onClick={() => setReplyingTo(m)}
+                            className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                          >
+                            <Reply className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="React to message"
+                            title="React"
+                            onClick={() => setReactionTargetMsgId((prev) => (prev === m.id ? null : m.id))}
+                            className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                          >
+                            <SmilePlus className="h-3 w-3" />
+                          </button>
+                          {m.text && (
+                            <button
+                              type="button"
+                              aria-label="Copy message"
+                              title="Copy"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(m.text);
+                                toast.success('Message copied.');
+                              }}
+                              className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                            >
+                              <Copy className="h-3 w-3" />
+                            </button>
+                          )}
+                          {isMine && (
+                            <button
+                              type="button"
+                              aria-label="Edit message"
+                              title="Edit"
+                              onClick={() => {
+                                setEditingMsg(m);
+                                setEditText(m.text);
+                              }}
+                              className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Delete message"
+                            title="Delete"
+                            onClick={() => setDeleteMsgTarget(m)}
+                            className="rounded p-0.5 hover:bg-secondary hover:text-destructive"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
             <div ref={messagesEndRef} />
           </div>
+
           {hasNewBelow && (
             <div className="flex justify-center py-1 bg-secondary/20 border-t border-border">
               <Button
@@ -1206,51 +1754,88 @@ export function MessagesPage() {
             </div>
           )}
 
-          <div className="relative border-t border-border p-3 bg-card">
-            {showEmojiPicker && (
-              <div className="mb-2 flex flex-wrap gap-1 rounded-xl border border-border bg-card p-2.5 shadow-lg">
-                {CHAT_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
+          {isBlockedEither ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-destructive/10 px-4 py-3">
+              <p className="text-xs text-destructive font-medium">
+                {isBlockedByMe
+                  ? `You blocked ${activeMeta.displayName}. Unblock to resume messaging.`
+                  : 'Messaging is unavailable because this conversation is blocked.'}
+              </p>
+              {isBlockedByMe && (
+                <Button size="sm" variant="outline" onClick={() => setBlockConvConfirmOpen(true)}>
+                  Unblock User
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="relative border-t border-border p-3 bg-card">
+              {replyingTo && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-1.5 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-primary block truncate">
+                      Replying to {replyingTo.senderName || 'message'}
+                    </span>
+                    <span className="text-muted-foreground truncate block">
+                      {replyingTo.text || 'Attachment'}
+                    </span>
+                  </div>
+                  <Button
                     type="button"
-                    onClick={() => setText((prev) => `${prev}${emoji}`)}
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-secondary transition-transform hover:scale-110"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6 shrink-0"
+                    aria-label="Cancel reply"
+                    onClick={() => setReplyingTo(null)}
                   >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            )}
-            <form
-              onSubmit={(e) => {
-                setShowEmojiPicker(false);
-                void handleSend(e);
-              }}
-              className="flex items-center gap-2"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Insert emoji"
-                onClick={() => setShowEmojiPicker((prev) => !prev)}
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
+              {showEmojiPicker && (
+                <div className="mb-2 flex flex-wrap gap-1 rounded-xl border border-border bg-card p-2.5 shadow-lg">
+                  {CHAT_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => setText((prev) => `${prev}${emoji}`)}
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-secondary transition-transform hover:scale-110"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  setShowEmojiPicker(false);
+                  void handleSend(e);
+                }}
+                className="flex items-center gap-2"
               >
-                <Smile className="h-4 w-4" />
-              </Button>
-              <label className="cursor-pointer rounded-lg p-2 text-muted-foreground hover:bg-secondary">
-                <Paperclip className="h-4 w-4" />
-                <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              </label>
-              <Input
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder={file ? `Attached: ${file.name}` : 'Write a message...'}
-              />
-              <Button type="submit" size="icon" aria-label="Send message">
-                <Send className="h-4 w-4" />
-              </Button>
-            </form>
-          </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Insert emoji"
+                  onClick={() => setShowEmojiPicker((prev) => !prev)}
+                >
+                  <Smile className="h-4 w-4" />
+                </Button>
+                <label className="cursor-pointer rounded-lg p-2 text-muted-foreground hover:bg-secondary" title="Attach file (max 15 MB)">
+                  <Paperclip className="h-4 w-4" />
+                  <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                </label>
+                <Input
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder={file ? `Attached: ${file.name}` : 'Write a message...'}
+                />
+                <Button type="submit" size="icon" aria-label="Send message">
+                  <Send className="h-4 w-4" />
+                </Button>
+              </form>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -1311,6 +1896,254 @@ export function MessagesPage() {
               Cancel Request
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteMsgTarget)} onOpenChange={(open) => !open && setDeleteMsgTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Message?</DialogTitle>
+            <DialogDescription>
+              Choose whether to remove this message only from your view or delete it for everyone (within 15 minutes of sending).
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button variant="outline" onClick={() => setDeleteMsgTarget(null)} disabled={deleteMsgBusy}>
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={deleteMsgBusy}
+              onClick={() => {
+                if (!deleteMsgTarget || !activeConv || !profile) return;
+                setDeleteMsgBusy(true);
+                void deleteChatMessageForSelf(activeConv.id, deleteMsgTarget.id, profile.uid)
+                  .then(() => {
+                    toast.success('Message removed from your view.');
+                    setDeleteMsgTarget(null);
+                  })
+                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  .finally(() => setDeleteMsgBusy(false));
+              }}
+            >
+              Delete for me
+            </Button>
+            {deleteMsgTarget &&
+              profile &&
+              (() => {
+                const createdAtVal = deleteMsgTarget.createdAt as { toMillis?: () => number } | undefined;
+                const createdAtMs = typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : 0;
+                return canDeleteMessageForEveryone({
+                  senderId: deleteMsgTarget.senderId,
+                  callerUid: profile.uid,
+                  createdAtMs,
+                }).allowed;
+              })() && (
+                <Button
+                  variant="destructive"
+                  disabled={deleteMsgBusy}
+                  onClick={() => {
+                    if (!deleteMsgTarget || !activeConv || !profile) return;
+                    setDeleteMsgBusy(true);
+                    void softDeleteChatMessage(activeConv.id, deleteMsgTarget.id, profile.uid)
+                      .then(() => {
+                        toast.success('Message deleted for everyone.');
+                        setDeleteMsgTarget(null);
+                      })
+                      .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                      .finally(() => setDeleteMsgBusy(false));
+                  }}
+                >
+                  {deleteMsgBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Delete for everyone
+                </Button>
+              )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteConvConfirmOpen} onOpenChange={setDeleteConvConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Conversation?</DialogTitle>
+            <DialogDescription>
+              This removes the conversation from your chat list only. The other participant&apos;s conversation history will remain intact.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteConvConfirmOpen(false)} disabled={actionBusy}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={actionBusy}
+              onClick={() => {
+                if (!activeConv || !profile) return;
+                setActionBusy(true);
+                void setConversationPreference(activeConv.id, profile.uid, { isDeleted: true })
+                  .then(() => {
+                    toast.success('Conversation deleted from your list.');
+                    setDeleteConvConfirmOpen(false);
+                    setActiveId(null);
+                  })
+                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  .finally(() => setActionBusy(false));
+              }}
+            >
+              {actionBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Delete Conversation
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={blockConvConfirmOpen} onOpenChange={setBlockConvConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {isBlockedByMe ? `Unblock ${activeMeta?.displayName}?` : `Block ${activeMeta?.displayName}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {isBlockedByMe
+                ? 'Unblocking restores messaging eligibility according to privacy settings. Existing deleted conversations remain unchanged.'
+                : 'Blocking prevents new messages and chat requests while preserving existing conversation history.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBlockConvConfirmOpen(false)} disabled={actionBusy}>
+              Cancel
+            </Button>
+            <Button
+              variant={isBlockedByMe ? 'default' : 'destructive'}
+              disabled={actionBusy}
+              onClick={() => {
+                if (!profile || !activeMeta?.otherUid) return;
+                setActionBusy(true);
+                const op = isBlockedByMe
+                  ? unblockUser(profile.uid, activeMeta.otherUid)
+                  : blockUser(profile.uid, activeMeta.otherUid);
+                void op
+                  .then(() => refreshAuth())
+                  .then(() => {
+                    toast.success(
+                      isBlockedByMe
+                        ? `${activeMeta.displayName} has been unblocked.`
+                        : `${activeMeta.displayName} has been blocked.`
+                    );
+                    setBlockConvConfirmOpen(false);
+                  })
+                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  .finally(() => setActionBusy(false));
+              }}
+            >
+              {actionBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isBlockedByMe ? 'Unblock User' : 'Block User'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={removeConnConfirmOpen} onOpenChange={setRemoveConnConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove Connection?</DialogTitle>
+            <DialogDescription>
+              Remove {activeMeta?.displayName} from your connections? Existing conversation history is preserved, and you can send a new chat request later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemoveConnConfirmOpen(false)} disabled={actionBusy}>
+              Keep Connection
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={actionBusy}
+              onClick={() => {
+                if (!profile || !activeMeta?.otherUid) return;
+                setActionBusy(true);
+                void removeChatConnection(profile.uid, activeMeta.otherUid)
+                  .then(() => refreshAuth())
+                  .then(() => {
+                    toast.success(`Removed connection with ${activeMeta.displayName}.`);
+                    setRemoveConnConfirmOpen(false);
+                  })
+                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  .finally(() => setActionBusy(false));
+              }}
+            >
+              {actionBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Remove Connection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={reportConvOpen} onOpenChange={setReportConvOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Report {activeMeta?.displayName}</DialogTitle>
+            <DialogDescription>
+              Submit a confidential report for administrator review. Your identity is not exposed to the reported user.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!profile || !activeMeta?.otherUid || !reportReason.trim()) return;
+              setActionBusy(true);
+              void submitReport({
+                reporterId: profile.uid,
+                targetType: 'user',
+                targetId: activeMeta.otherUid,
+                reason: reportReason,
+                description: reportDescription.trim() || undefined,
+                schoolId: activeOtherUser?.schoolId,
+              })
+                .then(() => {
+                  toast.success('Report submitted for administrator review.');
+                  setReportConvOpen(false);
+                  setReportDescription('');
+                })
+                .catch((err) => toast.error(getFriendlyErrorMessage(err)))
+                .finally(() => setActionBusy(false));
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="conv-report-reason">Reason</Label>
+              <select
+                id="conv-report-reason"
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              >
+                {REPORT_REASONS.map((reason) => (
+                  <option key={reason} value={reason}>
+                    {reason}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="conv-report-desc">Additional Details (Optional)</Label>
+              <Textarea
+                id="conv-report-desc"
+                value={reportDescription}
+                onChange={(e) => setReportDescription(e.target.value)}
+                placeholder="Describe what happened..."
+                rows={3}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReportConvOpen(false)} disabled={actionBusy}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={actionBusy}>
+                {actionBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                Submit Report
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </AppLayout>

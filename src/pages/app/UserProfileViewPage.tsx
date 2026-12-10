@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
-import { Ban, Building2, Check, Flag, GraduationCap, Loader2, MapPin, MessageSquare, UserPlus, Users, X } from 'lucide-react';
+import { Ban, Building2, Check, Flag, GraduationCap, Loader2, MapPin, MessageSquare, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -11,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
   DialogContent,
@@ -20,10 +22,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { blockUser, submitReport } from '@/services/communityService';
+import { blockUser, submitReport, unblockUser } from '@/services/communityService';
 import {
   cancelChatRequest,
   canMessageUser,
+  removeChatConnection,
   respondToChatRequest,
   sendChatRequest,
   subscribeToIncomingChatRequests,
@@ -33,14 +36,27 @@ import { ROLE_LABELS } from '@/constants/roles';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { ChatRequest, UserProfile } from '@/types';
 
+const REPORT_REASONS = [
+  'Harassment or bullying',
+  'Spam',
+  'Inappropriate content',
+  'Impersonation',
+  'Other',
+] as const;
+
 export function UserProfileViewPage() {
   const { uid } = useParams<{ uid: string }>();
-  const { profile: myProfile } = useAuth();
+  const { profile: myProfile, refreshAuth } = useAuth();
   const navigate = useNavigate();
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<ChatRequest[]>([]);
-  const [busyAction, setBusyAction] = useState<'send' | 'cancel' | 'accept' | 'decline' | null>(null);
+  const [busyAction, setBusyAction] = useState<'send' | 'cancel' | 'accept' | 'decline' | 'block' | 'remove' | 'report' | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
+  const [removeConnConfirmOpen, setRemoveConnConfirmOpen] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
+  const [reportDescription, setReportDescription] = useState('');
 
   useEffect(() => {
     if (!myProfile?.uid) return;
@@ -65,32 +81,65 @@ export function UserProfileViewPage() {
 
   const user = userQuery.data;
 
-  const handleBlock = async () => {
+  const isBlockedByMe = Boolean(myProfile?.blockedUserIds?.includes(user?.uid ?? ''));
+  const isBlockedEither = isBlockedByMe || Boolean(user?.blockedUserIds?.includes(myProfile?.uid ?? ''));
+
+  const handleToggleBlock = async () => {
     if (!myProfile || !user) return;
-    if (!window.confirm(`Block ${user.fullName}?`)) return;
+    setBusyAction('block');
     try {
-      await blockUser(myProfile.uid, user.uid);
-      toast.success(`${user.fullName} has been blocked.`);
+      if (isBlockedByMe) {
+        await unblockUser(myProfile.uid, user.uid);
+        await refreshAuth();
+        toast.success(`${user.fullName} has been unblocked.`);
+      } else {
+        await blockUser(myProfile.uid, user.uid);
+        await refreshAuth();
+        toast.success(`${user.fullName} has been blocked.`);
+      }
+      setBlockConfirmOpen(false);
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setBusyAction(null);
     }
   };
 
-  const handleReport = async () => {
+  const handleRemoveConnection = async () => {
     if (!myProfile || !user) return;
-    const reason = window.prompt(`Why are you reporting ${user.fullName}?`);
-    if (!reason?.trim()) return;
+    setBusyAction('remove');
+    try {
+      await removeChatConnection(myProfile.uid, user.uid);
+      await refreshAuth();
+      toast.success(`Removed chat connection with ${user.fullName}.`);
+      setRemoveConnConfirmOpen(false);
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myProfile || !user || !reportReason.trim()) return;
+    setBusyAction('report');
     try {
       await submitReport({
         reporterId: myProfile.uid,
         targetType: 'user',
         targetId: user.uid,
-        reason: reason.trim(),
+        reason: reportReason,
+        description: reportDescription.trim() || undefined,
         schoolId: user.schoolId,
       });
-      toast.success('Report submitted to moderators.');
+      toast.success('Report submitted for administrator review.');
+      setReportDialogOpen(false);
+      setReportDescription('');
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -151,11 +200,19 @@ export function UserProfileViewPage() {
                   const incoming = incomingReqs.find((r) => r.fromUid === user.uid);
                   const outgoing = outgoingReqs.find((r) => r.toUid === user.uid);
                   const accepted = incoming?.status === 'accepted' || outgoing?.status === 'accepted';
+                  const isConnected =
+                    accepted ||
+                    Boolean(myProfile.connectionIds?.includes(user.uid)) ||
+                    Boolean(user.connectionIds?.includes(myProfile.uid));
                   const directCheck = canMessageUser(myProfile, user, accepted);
 
                   return (
                     <div className="flex flex-wrap items-center gap-2">
-                      {incoming?.status === 'pending' ? (
+                      {isBlockedEither ? (
+                        <Badge variant="destructive">
+                          {isBlockedByMe ? 'Blocked by you' : 'Messaging Unavailable'}
+                        </Badge>
+                      ) : incoming?.status === 'pending' ? (
                         <>
                           <Button
                             size="sm"
@@ -269,12 +326,133 @@ export function UserProfileViewPage() {
                           </Button>
                         </>
                       )}
-                      <Button variant="outline" size="icon" aria-label="Block user" onClick={() => void handleBlock()}>
+                      {isConnected && !isBlockedEither && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          title="Remove connection"
+                          onClick={() => setRemoveConnConfirmOpen(true)}
+                        >
+                          <UserMinus className="h-4 w-4" />
+                          Remove Connection
+                        </Button>
+                      )}
+                      <Button
+                        variant={isBlockedByMe ? 'secondary' : 'outline'}
+                        size={isBlockedByMe ? 'sm' : 'icon'}
+                        aria-label={isBlockedByMe ? 'Unblock user' : 'Block user'}
+                        title={isBlockedByMe ? 'Unblock user' : 'Block user'}
+                        onClick={() => setBlockConfirmOpen(true)}
+                      >
                         <Ban className="h-4 w-4" />
+                        {isBlockedByMe && 'Unblock'}
                       </Button>
-                      <Button variant="outline" size="icon" aria-label="Report user" onClick={() => void handleReport()}>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="Report user"
+                        title="Report user"
+                        onClick={() => setReportDialogOpen(true)}
+                      >
                         <Flag className="h-4 w-4" />
                       </Button>
+
+                      <Dialog open={blockConfirmOpen} onOpenChange={setBlockConfirmOpen}>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>{isBlockedByMe ? `Unblock ${user.fullName}?` : `Block ${user.fullName}?`}</DialogTitle>
+                            <DialogDescription>
+                              {isBlockedByMe
+                                ? 'Unblocking restores messaging eligibility according to privacy settings. Existing deleted conversations or declined requests will remain unchanged.'
+                                : 'Blocking prevents new messages and chat requests between you and this user while preserving existing conversation history.'}
+                            </DialogDescription>
+                          </DialogHeader>
+                          <DialogFooter>
+                            <Button variant="outline" onClick={() => setBlockConfirmOpen(false)} disabled={busyAction === 'block'}>
+                              Cancel
+                            </Button>
+                            <Button
+                              variant={isBlockedByMe ? 'default' : 'destructive'}
+                              disabled={busyAction === 'block'}
+                              onClick={() => void handleToggleBlock()}
+                            >
+                              {busyAction === 'block' && <Loader2 className="h-4 w-4 animate-spin" />}
+                              {isBlockedByMe ? 'Unblock User' : 'Block User'}
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+
+                      <Dialog open={removeConnConfirmOpen} onOpenChange={setRemoveConnConfirmOpen}>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>Remove Connection?</DialogTitle>
+                            <DialogDescription>
+                              Remove {user.fullName} from your connections? Existing conversation history will be preserved, and you can send a new chat request later if neither user is blocked.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <DialogFooter>
+                            <Button variant="outline" onClick={() => setRemoveConnConfirmOpen(false)} disabled={busyAction === 'remove'}>
+                              Keep Connection
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={busyAction === 'remove'}
+                              onClick={() => void handleRemoveConnection()}
+                            >
+                              {busyAction === 'remove' && <Loader2 className="h-4 w-4 animate-spin" />}
+                              Remove Connection
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+
+                      <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>Report {user.fullName}</DialogTitle>
+                            <DialogDescription>
+                              Submit a confidential report for administrator review. Your identity is never shown to the reported user.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <form onSubmit={(e) => void handleReportSubmit(e)} className="space-y-4">
+                            <div className="space-y-2">
+                              <Label htmlFor="profile-report-reason">Reason</Label>
+                              <select
+                                id="profile-report-reason"
+                                value={reportReason}
+                                onChange={(e) => setReportReason(e.target.value)}
+                                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                              >
+                                {REPORT_REASONS.map((reason) => (
+                                  <option key={reason} value={reason}>
+                                    {reason}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="space-y-2">
+                              <Label htmlFor="profile-report-desc">Additional Details (Optional)</Label>
+                              <Textarea
+                                id="profile-report-desc"
+                                value={reportDescription}
+                                onChange={(e) => setReportDescription(e.target.value)}
+                                placeholder="Provide context to help administrators review this report..."
+                                rows={3}
+                              />
+                            </div>
+                            <DialogFooter>
+                              <Button type="button" variant="outline" onClick={() => setReportDialogOpen(false)} disabled={busyAction === 'report'}>
+                                Cancel
+                              </Button>
+                              <Button type="submit" variant="destructive" disabled={busyAction === 'report'}>
+                                {busyAction === 'report' && <Loader2 className="h-4 w-4 animate-spin" />}
+                                Submit Report
+                              </Button>
+                            </DialogFooter>
+                          </form>
+                        </DialogContent>
+                      </Dialog>
                     </div>
                   );
                 })()}

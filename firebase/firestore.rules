@@ -184,6 +184,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/studyGroups/$(groupId)).data.ownerId == request.auth.uid;
     }
 
+    function isBlockedBetween(uid1, uid2) {
+      return (exists(/databases/$(database)/documents/users/$(uid1)) &&
+              'blockedUserIds' in get(/databases/$(database)/documents/users/$(uid1)).data &&
+              get(/databases/$(database)/documents/users/$(uid1)).data.blockedUserIds is list &&
+              uid2 in get(/databases/$(database)/documents/users/$(uid1)).data.blockedUserIds) ||
+             (exists(/databases/$(database)/documents/users/$(uid2)) &&
+              'blockedUserIds' in get(/databases/$(database)/documents/users/$(uid2)).data &&
+              get(/databases/$(database)/documents/users/$(uid2)).data.blockedUserIds is list &&
+              uid1 in get(/databases/$(database)/documents/users/$(uid2)).data.blockedUserIds);
+    }
+
     // ===============================================================
     // Generic Validation Helper Functions
     // ===============================================================
@@ -618,7 +629,8 @@ service cloud.firestore {
     function isValidMessage() {
       return hasOnlyAllowedFields([
           'conversationId', 'senderId', 'senderName', 'text', 'attachments',
-          'messageType', 'readBy', 'createdAt', 'editedAt', 'deletedAt'
+          'messageType', 'readBy', 'createdAt', 'editedAt', 'deletedAt',
+          'replyTo', 'reactions', 'deletedFor', 'deletedForEveryone', 'updatedAt'
         ]) &&
         hasRequiredFields(['senderId', 'text', 'messageType', 'createdAt']) &&
         isValidOptionalString('conversationId', 0, 64) &&
@@ -630,7 +642,12 @@ service cloud.firestore {
         isValidOptionalList('readBy', 50) &&
         request.resource.data.createdAt is timestamp &&
         (!('editedAt' in request.resource.data) || request.resource.data.editedAt is timestamp) &&
-        (!('deletedAt' in request.resource.data) || request.resource.data.deletedAt is timestamp);
+        (!('deletedAt' in request.resource.data) || request.resource.data.deletedAt is timestamp) &&
+        (!('replyTo' in request.resource.data) || request.resource.data.replyTo is map) &&
+        (!('reactions' in request.resource.data) || request.resource.data.reactions is map) &&
+        isValidOptionalList('deletedFor', 50) &&
+        (!('deletedForEveryone' in request.resource.data) || request.resource.data.deletedForEveryone is bool) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
     }
 
     function isValidAnnouncement() {
@@ -1033,7 +1050,9 @@ service cloud.firestore {
       allow create: if isApprovedAndVerified() &&
         request.resource.data.createdBy == request.auth.uid &&
         request.auth.uid in request.resource.data.participantIds &&
-        isValidConversation();
+        isValidConversation() &&
+        (!(request.resource.data.type == 'direct' && request.resource.data.participantIds.size() == 2) ||
+         !isBlockedBetween(request.resource.data.participantIds[0], request.resource.data.participantIds[1]));
 
       allow update: if isApprovedAndVerified() && (
         isSuperAdmin() ||
@@ -1047,10 +1066,21 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
 
       match /messages/{messageId} {
+        function isConversationBlocked() {
+          return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.type == 'direct' &&
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds is list &&
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds.size() == 2 &&
+            isBlockedBetween(
+              get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds[0],
+              get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds[1]
+            );
+        }
+
         allow read: if (isApprovedAndVerified() && isParticipant()) || isSuperAdmin();
 
         allow create: if isApprovedAndVerified() &&
-          (isParticipant() || isSuperAdmin()) &&
+          (isSuperAdmin() || (isParticipant() && !isConversationBlocked())) &&
           request.resource.data.senderId == request.auth.uid &&
           isValidMessage();
 
@@ -1059,10 +1089,23 @@ service cloud.firestore {
           (isParticipant() &&
            resource.data.senderId == request.auth.uid &&
            areImmutableFieldsUnchanged(['senderId', 'conversationId', 'createdAt', 'messageType']) &&
-           isValidMessage()) ||
+           isValidMessage() &&
+           resource.data.get('deletedForEveryone', false) != true &&
+           !('deletedAt' in resource.data) &&
+           (!(request.resource.data.get('deletedForEveryone', false) == true &&
+              resource.data.get('deletedForEveryone', false) == false) ||
+            request.time < resource.data.createdAt + duration.value(15, 'm'))) ||
           (isParticipant() &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
-           isValidOptionalList('readBy', 50))
+           isValidOptionalList('readBy', 50)) ||
+          (isParticipant() &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'updatedAt']) &&
+           request.resource.data.reactions is map &&
+           (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp)) ||
+          (isParticipant() &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedFor']) &&
+           isValidOptionalList('deletedFor', 50) &&
+           request.auth.uid in request.resource.data.deletedFor)
         );
 
         allow delete: if isSuperAdmin();
@@ -1240,7 +1283,8 @@ service cloud.firestore {
         requestId == request.auth.uid + '_' + request.resource.data.toUid &&
         request.resource.data.status == 'pending' &&
         request.resource.data.createdAt is timestamp &&
-        request.resource.data.updatedAt is timestamp;
+        request.resource.data.updatedAt is timestamp &&
+        !isBlockedBetween(request.resource.data.fromUid, request.resource.data.toUid);
 
       allow update: if isApprovedAndVerified() &&
         request.resource.data.fromUid == resource.data.fromUid &&
@@ -1254,7 +1298,8 @@ service cloud.firestore {
            request.resource.data.status == 'canceled') ||
           (resource.data.fromUid == request.auth.uid &&
            resource.data.status in ['declined', 'canceled', 'rejected'] &&
-           request.resource.data.status == 'pending')
+           request.resource.data.status == 'pending' &&
+           !isBlockedBetween(resource.data.fromUid, resource.data.toUid))
         );
 
       allow delete: if isApprovedAndVerified() && (
@@ -1262,6 +1307,21 @@ service cloud.firestore {
         resource.data.toUid == request.auth.uid ||
         isSuperAdmin()
       );
+    }
+
+    // 16. Conversation Preferences
+    match /conversationPreferences/{prefId} {
+      allow read: if isApprovedAndVerified() && (resource == null || resource.data.userId == request.auth.uid);
+
+      allow create, update: if isApprovedAndVerified() &&
+        prefId == request.resource.data.conversationId + '_' + request.auth.uid &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.conversationId is string &&
+        exists(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)).data.participantIds &&
+        request.resource.data.updatedAt is timestamp;
+
+      allow delete: if isApprovedAndVerified() && resource.data.userId == request.auth.uid;
     }
 
     // 15. Audit Logs (Immutable to all clients)
