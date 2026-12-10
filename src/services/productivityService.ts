@@ -315,11 +315,11 @@ export interface SearchResults {
 }
 
 export interface SearchProvider {
-  searchAll(queryText: string, schoolId?: string): Promise<SearchResults>;
+  searchAll(queryText: string, schoolId?: string, role?: string): Promise<SearchResults>;
 }
 
 export const firestoreSearchProvider: SearchProvider = {
-  async searchAll(queryText: string, schoolId?: string): Promise<SearchResults> {
+  async searchAll(queryText: string, schoolId?: string, role?: string): Promise<SearchResults> {
     const qLower = queryText.trim().toLowerCase();
     if (!qLower) {
       return { students: [], schools: [], projects: [], groups: [], posts: [], resources: [] };
@@ -328,11 +328,27 @@ export const firestoreSearchProvider: SearchProvider = {
 
     const [studentsRes, schoolsRes, projectsRes, groupsRes, postsRes, resourcesRes] = await Promise.allSettled([
       getDocs(query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200))),
-      getDocs(query(collection(db, 'schools'), where('status', '==', 'active'), limit(50))),
-      getDocs(query(collection(db, 'projects'), where('visibility', '==', 'global'), limit(50))),
-      getDocs(query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(50))),
-      getDocs(query(collection(db, 'posts'), where('visibility', '==', 'global'), where('moderationStatus', '==', 'active'), limit(50))),
-      getDocs(query(collection(db, 'resources'), where('visibility', '==', 'global'), limit(50))),
+      getDocs(
+        role === 'super_admin'
+          ? query(collection(db, 'schools'), limit(100))
+          : query(collection(db, 'schools'), where('status', '==', 'active'), limit(100))
+      ),
+      getDocs(
+        role === 'super_admin'
+          ? query(collection(db, 'projects'), limit(80))
+          : query(collection(db, 'projects'), where('visibility', '==', 'global'), limit(80))
+      ),
+      getDocs(
+        role === 'super_admin'
+          ? query(collection(db, 'studyGroups'), limit(80))
+          : query(collection(db, 'studyGroups'), where('visibility', '==', 'public'), limit(80))
+      ),
+      getDocs(query(collection(db, 'posts'), where('visibility', '==', 'global'), where('moderationStatus', '==', 'active'), limit(80))),
+      getDocs(
+        role === 'super_admin'
+          ? query(collection(db, 'resources'), limit(80))
+          : query(collection(db, 'resources'), where('visibility', '==', 'global'), limit(80))
+      ),
     ]);
 
     return {
@@ -361,8 +377,10 @@ export const firestoreSearchProvider: SearchProvider = {
               .map((d) => ({ id: d.id, ...d.data() }) as Project)
               .filter(
                 (p) =>
-                  (p.visibility === 'global' || (schoolId && p.schoolId === schoolId)) &&
-                  ((p.title ?? '').toLowerCase().includes(qLower) || (p.subject ?? '').toLowerCase().includes(qLower))
+                  (role === 'super_admin' || p.visibility === 'global' || (schoolId && p.schoolId === schoolId)) &&
+                  ((p.title ?? '').toLowerCase().includes(qLower) ||
+                    (p.subject ?? '').toLowerCase().includes(qLower) ||
+                    (p.category ?? '').toLowerCase().includes(qLower))
               )
           : [],
       groups:

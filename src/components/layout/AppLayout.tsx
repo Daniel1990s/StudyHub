@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
-import { GraduationCap, LogOut, Menu, Search, X } from 'lucide-react';
+import { BookOpen, Building2, FolderKanban, Globe2, GraduationCap, Loader2, LogOut, Menu, Search, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { db, isFirebaseConfigured } from '@/lib/firebase/config';
+import { firestoreSearchProvider, type SearchResults } from '@/services/productivityService';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/common/theme-toggle';
@@ -25,6 +26,12 @@ export function AppLayout({
   const { profile, role, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [liveUnreadNotifs, setLiveUnreadNotifs] = useState(0);
   const [liveUnreadMessages, setLiveUnreadMessages] = useState(0);
@@ -146,9 +153,61 @@ export function AppLayout({
   const handleQuickSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
+    setSearchFocused(false);
     navigate(`/app/search?q=${encodeURIComponent(searchQuery.trim())}`);
     setSidebarOpen(false);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchFocused(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  useEffect(() => {
+    setSearchFocused(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults(null);
+      setSearchLoading(false);
+      setSearchError(false);
+      return;
+    }
+    setSearchLoading(true);
+    setSearchError(false);
+    const timer = setTimeout(() => {
+      void firestoreSearchProvider
+        .searchAll(trimmed, profile?.schoolId, role)
+        .then((res) => {
+          setSearchResults(res);
+          setSearchLoading(false);
+        })
+        .catch(() => {
+          setSearchError(true);
+          setSearchLoading(false);
+        });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery, profile?.schoolId, role]);
 
   const getBadgeCount = (badgeKey?: NavBadgeKey) => {
     if (!badgeKey) return 0;
@@ -311,17 +370,180 @@ export function AppLayout({
                 />
               )}
             </Button>
-            <form onSubmit={handleQuickSearch} className="relative max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search students, projects, resources..."
-                aria-label="Global search"
-                className="h-9 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </form>
+            <div ref={searchBoxRef} className="relative max-w-md flex-1">
+              <form onSubmit={handleQuickSearch} className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchFocused(true);
+                  }}
+                  placeholder="Search students, projects, resources..."
+                  aria-label="Global search"
+                  className="h-9 w-full rounded-lg border border-input bg-card pl-9 pr-14 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  Ctrl+K
+                </kbd>
+              </form>
+
+              {searchFocused && searchQuery.trim().length > 0 && (
+                <div className="absolute left-0 right-0 top-11 z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl p-2 space-y-2">
+                  {searchLoading ? (
+                    <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" />
+                      Searching...
+                    </div>
+                  ) : searchError ? (
+                    <p className="p-3 text-center text-xs text-destructive">Failed to load suggestions.</p>
+                  ) : !searchResults ||
+                    (searchResults.students.length === 0 &&
+                      searchResults.projects.length === 0 &&
+                      searchResults.resources.length === 0 &&
+                      searchResults.groups.length === 0 &&
+                      searchResults.schools.length === 0 &&
+                      searchResults.posts.length === 0) ? (
+                    <p className="p-3 text-center text-xs text-muted-foreground">
+                      No matches for &ldquo;{searchQuery.trim()}&rdquo;
+                    </p>
+                  ) : (
+                    <>
+                      {searchResults.students.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Students ({searchResults.students.length})
+                          </p>
+                          {searchResults.students.slice(0, 3).map((s) => (
+                            <Link
+                              key={s.uid}
+                              to={`/app/users/${s.uid}`}
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <Avatar src={s.photoURL} name={s.fullName} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <p className="font-medium truncate">{s.fullName}</p>
+                                <p className="text-[11px] text-muted-foreground truncate">
+                                  {s.schoolName || s.department || s.grade}
+                                </p>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.projects.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Projects ({searchResults.projects.length})
+                          </p>
+                          {searchResults.projects.slice(0, 3).map((p) => (
+                            <Link
+                              key={p.id}
+                              to={`/app/projects/${p.id}`}
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <FolderKanban className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <span className="truncate font-medium">{p.title}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.resources.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Resources ({searchResults.resources.length})
+                          </p>
+                          {searchResults.resources.slice(0, 3).map((r) => (
+                            <Link
+                              key={r.id}
+                              to="/app/resources"
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <BookOpen className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <span className="truncate font-medium">{r.title}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.groups.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Study Groups ({searchResults.groups.length})
+                          </p>
+                          {searchResults.groups.slice(0, 3).map((g) => (
+                            <Link
+                              key={g.id}
+                              to="/app/groups"
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <Users className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <span className="truncate font-medium">{g.name}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.schools.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Universities ({searchResults.schools.length})
+                          </p>
+                          {searchResults.schools.slice(0, 3).map((sc) => (
+                            <Link
+                              key={sc.id}
+                              to="/app/explore"
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <span className="truncate font-medium">{sc.name}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {searchResults.posts.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Community Posts ({searchResults.posts.length})
+                          </p>
+                          {searchResults.posts.slice(0, 3).map((post) => (
+                            <Link
+                              key={post.id}
+                              to="/app/global"
+                              onClick={() => setSearchFocused(false)}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary transition-colors"
+                            >
+                              <Globe2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                              <span className="truncate">{post.content}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      <div className="border-t border-border pt-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="w-full h-8 text-xs text-primary"
+                          onClick={() => {
+                            setSearchFocused(false);
+                            navigate(`/app/search?q=${encodeURIComponent(searchQuery.trim())}`);
+                          }}
+                        >
+                          View all results for &ldquo;{searchQuery.trim()}&rdquo;
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <ThemeToggle />

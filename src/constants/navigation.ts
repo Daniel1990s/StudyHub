@@ -9,7 +9,6 @@ import {
   Home,
   Megaphone,
   MessageSquare,
-  Search,
   Settings,
   ShieldCheck,
   User,
@@ -50,7 +49,6 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
   { label: 'Calendar', to: '/app/calendar', icon: Calendar, badgeKey: 'calendar' },
   { label: 'Notifications', to: '/app/notifications', icon: Bell, badgeKey: 'notifications' },
   { label: 'Announcements', to: '/app/announcements', icon: Megaphone, badgeKey: 'announcements' },
-  { label: 'Search', to: '/app/search', icon: Search },
   { label: 'Profile', to: '/app/profile', icon: User },
   { label: 'Settings', to: '/app/settings', icon: Settings },
 ];
