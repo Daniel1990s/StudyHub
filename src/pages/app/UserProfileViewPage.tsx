@@ -132,6 +132,7 @@ export function UserProfileViewPage() {
         reason: reportReason,
         description: reportDescription.trim() || undefined,
         schoolId: user.schoolId,
+        department: user.department,
       });
       toast.success('Report submitted for administrator review.');
       setReportDialogOpen(false);

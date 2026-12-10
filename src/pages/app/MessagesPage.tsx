@@ -2098,6 +2098,7 @@ export function MessagesPage() {
                 reason: reportReason,
                 description: reportDescription.trim() || undefined,
                 schoolId: activeOtherUser?.schoolId,
+                department: activeOtherUser?.department,
               })
                 .then(() => {
                   toast.success('Report submitted for administrator review.');

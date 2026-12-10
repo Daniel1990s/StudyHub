@@ -44,6 +44,45 @@ export async function callAssignSchoolAdmin(uid: string, schoolId: string, revok
   return callApi('/api/auth-admin', { action: 'assignSchoolAdmin', uid, schoolId, revoke });
 }
 
+export async function callAssignDepartmentAdmin(params: {
+  uid: string;
+  schoolId?: string;
+  department: string;
+  revoke?: boolean;
+}) {
+  return callApi('/api/auth-admin', { action: 'assignDepartmentAdmin', ...params });
+}
+
+export async function callCreateDepartmentAdminAccount(params: {
+  fullName: string;
+  email: string;
+  password: string;
+  schoolId?: string;
+  department: string;
+}) {
+  return callApi<{ uid: string; role: string; schoolId: string; department: string }>('/api/auth-admin', {
+    action: 'createDepartmentAdminAccount',
+    ...params,
+  });
+}
+
+export async function callUpdateStudentAcademicInfo(params: {
+  uid: string;
+  grade?: string;
+  department?: string;
+  section?: string;
+}) {
+  return callApi('/api/auth-admin', { action: 'updateStudentAcademicInfo', ...params });
+}
+
+export async function callUpdateSchoolDepartments(departments: string[], schoolId?: string) {
+  return callApi<{ departments: string[] }>('/api/platform-admin', {
+    action: 'updateSchoolDepartments',
+    schoolId,
+    departments,
+  });
+}
+
 export async function callAssignProjectLeader(uid: string) {
   return callApi('/api/auth-admin', { action: 'assignProjectLeader', uid });
 }
@@ -175,13 +214,50 @@ export async function fetchReports(schoolId?: string): Promise<ContentReport[]> 
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ContentReport);
 }
 
-export async function fetchAuditLogs(schoolId?: string): Promise<AuditLog[]> {
+export async function fetchAuditLogs(schoolId?: string, department?: string): Promise<AuditLog[]> {
   const db = requireDb();
-  const q = schoolId
-    ? query(collection(db, 'auditLogs'), where('schoolId', '==', schoolId), orderBy('createdAt', 'desc'), limit(100))
-    : query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(100));
+  const q =
+    schoolId && department
+      ? query(
+          collection(db, 'auditLogs'),
+          where('schoolId', '==', schoolId),
+          where('department', '==', department),
+          orderBy('createdAt', 'desc'),
+          limit(100)
+        )
+      : schoolId
+        ? query(collection(db, 'auditLogs'), where('schoolId', '==', schoolId), orderBy('createdAt', 'desc'), limit(100))
+        : query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(100));
   const snap = await getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AuditLog);
+}
+
+export async function fetchDepartmentReports(schoolId: string, department: string): Promise<ContentReport[]> {
+  const db = requireDb();
+  const q = query(
+    collection(db, 'reports'),
+    where('schoolId', '==', schoolId),
+    where('department', '==', department),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as ContentReport);
+}
+
+export async function fetchDepartmentStudents(schoolId: string, department: string): Promise<UserProfile[]> {
+  const db = requireDb();
+  const q = query(
+    collection(db, 'users'),
+    where('schoolId', '==', schoolId),
+    where('accountStatus', '==', 'approved'),
+    limit(200)
+  );
+  const snap = await getDocs(q);
+  const targetDept = department.trim().toLowerCase();
+  return snap.docs
+    .map((d) => ({ uid: d.id, ...d.data() }) as UserProfile)
+    .filter((u) => (u.department ?? '').trim().toLowerCase() === targetDept);
 }
 
 export async function fetchPlatformSettings(): Promise<PlatformSettings> {

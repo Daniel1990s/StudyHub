@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, Flag, UserCheck, Users, X } from 'lucide-react';
+import { Building2, Check, Flag, GraduationCap, Loader2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -8,14 +8,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import {
   callApproveRegistration,
+  callAssignDepartmentAdmin,
   callAssignProjectLeader,
+  callCreateDepartmentAdminAccount,
   callRejectRegistration,
   callReviewReport,
   callRevokeProjectLeader,
+  callUpdateSchoolDepartments,
   fetchAdminUsers,
+  fetchAllSchools,
   fetchPlatformOverviewStats,
   fetchRegistrationRequests,
   fetchReports,
@@ -29,6 +37,23 @@ export function SchoolAdminDashboardPage() {
   const schoolId = profile?.schoolId;
   const qc = useQueryClient();
   const [approvalFilter, setApprovalFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [subName, setSubName] = useState('');
+  const [subEmail, setSubEmail] = useState('');
+  const [subPassword, setSubPassword] = useState('');
+  const [subDept, setSubDept] = useState<string>(ETHIOPIAN_DEPARTMENTS[0]);
+  const [subCreating, setSubCreating] = useState(false);
+  const [newDeptName, setNewDeptName] = useState('');
+
+  const schoolsQuery = useQuery({
+    queryKey: ['school-admin-schools', profile?.role],
+    queryFn: () => fetchAllSchools(profile?.role),
+    enabled: Boolean(schoolId),
+  });
+  const currentSchool = (schoolsQuery.data ?? []).find((s) => s.id === schoolId);
+  const availableDepts =
+    currentSchool?.departments && currentSchool.departments.length > 0
+      ? currentSchool.departments
+      : [...ETHIOPIAN_DEPARTMENTS];
 
   const statsQuery = useQuery({
     queryKey: ['school-admin-stats', schoolId],
@@ -56,6 +81,7 @@ export function SchoolAdminDashboardPage() {
     void qc.invalidateQueries({ queryKey: ['school-admin-requests', schoolId] });
     void qc.invalidateQueries({ queryKey: ['school-admin-users', schoolId] });
     void qc.invalidateQueries({ queryKey: ['school-admin-reports', schoolId] });
+    void qc.invalidateQueries({ queryKey: ['school-admin-schools', profile?.role] });
   };
 
   if (!schoolId) {
@@ -121,6 +147,7 @@ export function SchoolAdminDashboardPage() {
               )}
             </TabsTrigger>
             <TabsTrigger value="students">Students & Leaders</TabsTrigger>
+            <TabsTrigger value="subadmins">Departments & Sub-Admins</TabsTrigger>
             <TabsTrigger value="reports">School Reports</TabsTrigger>
           </TabsList>
 
@@ -241,22 +268,44 @@ export function SchoolAdminDashboardPage() {
                         {u.grade} · {u.accountStatus}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {u.role === 'student' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            void callAssignProjectLeader(u.uid)
-                              .then(() => {
-                                toast.success('Project Leader assigned.');
-                                refresh();
-                              })
-                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
-                          }
-                        >
-                          Grant Project Leader
-                        </Button>
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void callAssignProjectLeader(u.uid)
+                                .then(() => {
+                                  toast.success('Project Leader assigned.');
+                                  refresh();
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            Grant Project Leader
+                          </Button>
+                          {u.department && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void callAssignDepartmentAdmin({
+                                  uid: u.uid,
+                                  schoolId,
+                                  department: u.department!,
+                                })
+                                  .then(() => {
+                                    toast.success(`Assigned as Sub-Admin for ${u.department}.`);
+                                    refresh();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              Make Sub-Admin ({u.department})
+                            </Button>
+                          )}
+                        </>
                       )}
                       {u.role === 'project_leader' && (
                         <Button
@@ -274,11 +323,149 @@ export function SchoolAdminDashboardPage() {
                           Revoke Project Leader
                         </Button>
                       )}
+                      {u.role === 'department_admin' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void callAssignDepartmentAdmin({
+                              uid: u.uid,
+                              schoolId,
+                              department: u.department || availableDepts[0],
+                              revoke: true,
+                            })
+                              .then(() => {
+                                toast.success('Department Sub-Admin revoked.');
+                                refresh();
+                              })
+                              .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                          }
+                        >
+                          Revoke Sub-Admin
+                        </Button>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
               ))
             )}
+          </TabsContent>
+
+          <TabsContent value="subadmins" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <UserPlus className="h-4 w-4 text-primary" />
+                  Create Department Sub-Admin Account
+                </CardTitle>
+                <CardDescription>
+                  University is automatically assigned to <strong>{profile?.schoolName || schoolId}</strong>. Select a department belonging to your university.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!subName.trim() || !subEmail.trim() || !subPassword || !subDept) return;
+                    setSubCreating(true);
+                    void callCreateDepartmentAdminAccount({
+                      fullName: subName.trim(),
+                      email: subEmail.trim(),
+                      password: subPassword,
+                      department: subDept,
+                    })
+                      .then(() => {
+                        toast.success(`Department Sub-Admin created for ${subDept}.`);
+                        setSubName('');
+                        setSubEmail('');
+                        setSubPassword('');
+                        refresh();
+                      })
+                      .catch((err) => toast.error(getFriendlyErrorMessage(err)))
+                      .finally(() => setSubCreating(false));
+                  }}
+                  className="grid gap-4 sm:grid-cols-2"
+                >
+                  <div className="space-y-1.5">
+                    <Label htmlFor="uni-sub-name">Full Name *</Label>
+                    <Input id="uni-sub-name" value={subName} onChange={(e) => setSubName(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="uni-sub-email">Email *</Label>
+                    <Input id="uni-sub-email" type="email" value={subEmail} onChange={(e) => setSubEmail(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="uni-sub-pw">Temporary Password *</Label>
+                    <Input
+                      id="uni-sub-pw"
+                      type="password"
+                      placeholder="Min 8 chars, upper, lower, number"
+                      value={subPassword}
+                      onChange={(e) => setSubPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="uni-sub-dept">Department *</Label>
+                    <Select id="uni-sub-dept" value={subDept} onChange={(e) => setSubDept(e.target.value)}>
+                      {availableDepts.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button type="submit" disabled={subCreating}>
+                      {subCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <GraduationCap className="h-4 w-4" />}
+                      Create Department Sub-Admin
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">University Departments ({availableDepts.length})</CardTitle>
+                <CardDescription>Manage departments available within {profile?.schoolName || schoolId}.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = newDeptName.trim();
+                    if (!trimmed) return;
+                    const next = Array.from(new Set([...availableDepts, trimmed]));
+                    void callUpdateSchoolDepartments(next)
+                      .then(() => {
+                        toast.success(`Added department "${trimmed}".`);
+                        setNewDeptName('');
+                        refresh();
+                      })
+                      .catch((err) => toast.error(getFriendlyErrorMessage(err)));
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <Input
+                    placeholder="Add department name..."
+                    value={newDeptName}
+                    onChange={(e) => setNewDeptName(e.target.value)}
+                    className="max-w-xs"
+                  />
+                  <Button type="submit" variant="outline">
+                    Add Department
+                  </Button>
+                </form>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableDepts.map((dept) => (
+                    <Badge key={dept} variant="secondary">
+                      {dept}
+                    </Badge>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
           <TabsContent value="reports" className="space-y-3">

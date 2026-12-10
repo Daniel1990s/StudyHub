@@ -63,6 +63,9 @@ const SuperAdminDashboardPage = lazy(() =>
 const SchoolAdminDashboardPage = lazy(() =>
   import('@/pages/admin/SchoolAdminDashboardPage').then((m) => ({ default: m.SchoolAdminDashboardPage }))
 );
+const DepartmentAdminDashboardPage = lazy(() =>
+  import('@/pages/admin/DepartmentAdminDashboardPage').then((m) => ({ default: m.DepartmentAdminDashboardPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -152,6 +155,16 @@ export function App() {
                     <RequireApprovedUser>
                       <RequireRole allowedRoles={['school_admin', 'super_admin']}>
                         <SchoolAdminDashboardPage />
+                      </RequireRole>
+                    </RequireApprovedUser>
+                  }
+                />
+                <Route
+                  path="/app/admin/department"
+                  element={
+                    <RequireApprovedUser>
+                      <RequireRole allowedRoles={['department_admin']}>
+                        <DepartmentAdminDashboardPage />
                       </RequireRole>
                     </RequireApprovedUser>
                   }

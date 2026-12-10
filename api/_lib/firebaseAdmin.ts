@@ -34,13 +34,14 @@ export function getAdminServices() {
   };
 }
 
-export type UserRole = 'super_admin' | 'school_admin' | 'project_leader' | 'student';
+export type UserRole = 'super_admin' | 'school_admin' | 'department_admin' | 'project_leader' | 'student';
 export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
 export interface CallerContext {
   uid: string;
   role: UserRole;
   schoolId?: string;
+  department?: string;
   accountStatus: AccountStatus;
 }
 
@@ -74,12 +75,13 @@ export async function requireApprovedCaller(req: VercelRequest): Promise<CallerC
   const accountStatus =
     (decoded.accountStatus as AccountStatus | undefined) ?? (data.accountStatus as AccountStatus) ?? 'pending';
   const schoolId = (decoded.schoolId as string | undefined) ?? (data.schoolId as string | undefined);
+  const department = (decoded.department as string | undefined) ?? (data.department as string | undefined);
 
   if (accountStatus !== 'approved') {
     throw new ApiError(403, 'Approved account status is required.');
   }
 
-  return { uid: decoded.uid, role, schoolId, accountStatus };
+  return { uid: decoded.uid, role, schoolId, department, accountStatus };
 }
 
 export async function requireSuperAdmin(req: VercelRequest): Promise<CallerContext> {
@@ -97,6 +99,24 @@ export async function requireAdminForSchool(req: VercelRequest, targetSchoolId: 
   throw new ApiError(403, 'You are not authorized to administer this school.');
 }
 
+export async function requireAdminForDepartment(
+  req: VercelRequest,
+  targetSchoolId: string,
+  targetDepartment: string
+): Promise<CallerContext> {
+  const caller = await requireApprovedCaller(req);
+  if (caller.role === 'super_admin') return caller;
+  if (caller.role === 'school_admin' && caller.schoolId === targetSchoolId) return caller;
+  if (
+    caller.role === 'department_admin' &&
+    caller.schoolId === targetSchoolId &&
+    caller.department?.trim().toLowerCase() === targetDepartment.trim().toLowerCase()
+  ) {
+    return caller;
+  }
+  throw new ApiError(403, 'You are not authorized to administer this department.');
+}
+
 export async function writeAuditLog(entry: {
   actorId: string;
   action: string;
@@ -104,6 +124,7 @@ export async function writeAuditLog(entry: {
   targetId: string;
   scope: 'global' | 'school';
   schoolId?: string;
+  department?: string;
   metadata?: Record<string, unknown>;
 }) {
   const { db } = getAdminServices();

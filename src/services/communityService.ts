@@ -259,6 +259,7 @@ export async function submitReport(params: {
   reason: string;
   description?: string;
   schoolId?: string;
+  department?: string;
 }) {
   const db = requireDb();
   await addDoc(collection(db, 'reports'), {
@@ -268,6 +269,7 @@ export async function submitReport(params: {
     reason: params.reason,
     description: params.description ?? '',
     schoolId: params.schoolId ?? null,
+    ...(params.department ? { department: params.department } : {}),
     status: 'open',
     createdAt: serverTimestamp(),
   });

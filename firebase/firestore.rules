@@ -156,6 +156,25 @@ service cloud.firestore {
         userSchoolId() == schoolId;
     }
 
+    function userDepartment() {
+      return ('department' in request.auth.token && request.auth.token.department is string)
+        ? request.auth.token.department
+        : (userDocExists() && 'department' in getUserData() && getUserData().department is string
+          ? getUserData().department
+          : '');
+    }
+
+    function isDepartmentAdminFor(schoolId, department) {
+      return isApproved() &&
+        hasRole('department_admin') &&
+        schoolId is string &&
+        department is string &&
+        department.size() > 0 &&
+        userSchoolId() == schoolId &&
+        userDepartment().size() > 0 &&
+        userDepartment().lower() == department.lower();
+    }
+
     function isProjectMember(projectId) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)) &&
@@ -295,7 +314,7 @@ service cloud.firestore {
         isValidOptionalList('connectionIds', 500) &&
         isValidOptionalList('badges', 50) &&
         isValidSocialLinks() &&
-        request.resource.data.role in ['super_admin', 'school_admin', 'project_leader', 'student'] &&
+        request.resource.data.role in ['super_admin', 'school_admin', 'department_admin', 'project_leader', 'student'] &&
         request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         request.resource.data.emailVerified is bool &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
@@ -324,6 +343,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(userAllowedFields()) &&
         hasRequiredFields(['uid', 'fullName', 'role', 'accountStatus', 'emailVerified', 'updatedAt']) &&
         areImmutableFieldsUnchanged(['uid', 'role', 'accountStatus', 'emailVerified', 'schoolId', 'badges', 'createdAt']) &&
+        (!(hasRole('department_admin') || resource.data.role == 'department_admin') || areImmutableFieldsUnchanged(['department'])) &&
         validStringLength('uid', 1, 128) &&
         validStringLength('fullName', 1, 100) &&
         isValidOptionalString('username', 2, 40) &&
@@ -343,7 +363,7 @@ service cloud.firestore {
         isValidOptionalList('connectionIds', 500) &&
         isValidOptionalList('badges', 50) &&
         isValidSocialLinks() &&
-        request.resource.data.role in ['super_admin', 'school_admin', 'project_leader', 'student'] &&
+        request.resource.data.role in ['super_admin', 'school_admin', 'department_admin', 'project_leader', 'student'] &&
         request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         request.resource.data.emailVerified is bool &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
@@ -652,7 +672,7 @@ service cloud.firestore {
 
     function isValidAnnouncement() {
       return hasOnlyAllowedFields([
-          'title', 'content', 'scope', 'schoolId', 'projectId', 'groupId',
+          'title', 'content', 'scope', 'schoolId', 'department', 'projectId', 'groupId',
           'authorId', 'authorName', 'priority', 'expiresAt', 'createdAt'
         ]) &&
         hasRequiredFields(['title', 'content', 'scope', 'authorId', 'priority', 'createdAt']) &&
@@ -660,6 +680,7 @@ service cloud.firestore {
         validStringLength('content', 1, 5000) &&
         request.resource.data.scope in ['global', 'school', 'project', 'study_group'] &&
         isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('department', 0, 80) &&
         isValidOptionalString('projectId', 0, 64) &&
         isValidOptionalString('groupId', 0, 64) &&
         validStringLength('authorId', 1, 128) &&
@@ -722,7 +743,7 @@ service cloud.firestore {
 
     function isValidReport() {
       return hasOnlyAllowedFields([
-          'reporterId', 'targetType', 'targetId', 'schoolId',
+          'reporterId', 'targetType', 'targetId', 'schoolId', 'department',
           'reason', 'description', 'status', 'createdAt'
         ]) &&
         hasRequiredFields(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt']) &&
@@ -730,6 +751,7 @@ service cloud.firestore {
         request.resource.data.targetType in ['post', 'comment', 'resource', 'user'] &&
         validStringLength('targetId', 1, 128) &&
         isValidOptionalString('schoolId', 0, 64) &&
+        isValidOptionalString('department', 0, 80) &&
         validStringLength('reason', 1, 200) &&
         isValidOptionalString('description', 0, 2000) &&
         request.resource.data.status == 'open' &&
@@ -1157,7 +1179,8 @@ service cloud.firestore {
         request.resource.data.authorId == request.auth.uid &&
         isValidAnnouncement() && (
           isSuperAdmin() ||
-          (request.resource.data.scope == 'school' && 'schoolId' in request.resource.data && isSchoolAdminFor(request.resource.data.schoolId))
+          (request.resource.data.scope == 'school' && 'schoolId' in request.resource.data && isSchoolAdminFor(request.resource.data.schoolId)) ||
+          (request.resource.data.scope == 'school' && 'schoolId' in request.resource.data && 'department' in request.resource.data && isDepartmentAdminFor(request.resource.data.schoolId, request.resource.data.department))
         );
 
       allow update: if isApprovedAndVerified() &&
@@ -1168,12 +1191,20 @@ service cloud.firestore {
            'schoolId' in resource.data &&
            isSchoolAdminFor(resource.data.schoolId) &&
            request.resource.data.scope == 'school' &&
-           request.resource.data.schoolId == resource.data.schoolId)
+           request.resource.data.schoolId == resource.data.schoolId) ||
+          (resource.data.scope == 'school' &&
+           'schoolId' in resource.data &&
+           'department' in resource.data &&
+           isDepartmentAdminFor(resource.data.schoolId, resource.data.department) &&
+           request.resource.data.scope == 'school' &&
+           request.resource.data.schoolId == resource.data.schoolId &&
+           request.resource.data.department == resource.data.department)
         );
 
       allow delete: if isApprovedAndVerified() && (
         isSuperAdmin() ||
-        (resource.data.scope == 'school' && 'schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId))
+        (resource.data.scope == 'school' && 'schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId)) ||
+        (resource.data.scope == 'school' && 'schoolId' in resource.data && 'department' in resource.data && isDepartmentAdminFor(resource.data.schoolId, resource.data.department))
       );
     }
 
@@ -1261,7 +1292,9 @@ service cloud.firestore {
 
     // 14. Reports
     match /reports/{reportId} {
-      allow read: if isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
+      allow read: if isSuperAdmin() ||
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId)) ||
+        ('schoolId' in resource.data && 'department' in resource.data && isDepartmentAdminFor(resource.data.schoolId, resource.data.department));
 
       allow create: if isApprovedAndVerified() && isValidReport();
 
@@ -1341,7 +1374,9 @@ service cloud.firestore {
 
     // 15. Audit Logs (Immutable to all clients)
     match /auditLogs/{logId} {
-      allow read: if isSuperAdmin() || ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
+      allow read: if isSuperAdmin() ||
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId)) ||
+        ('schoolId' in resource.data && 'department' in resource.data && isDepartmentAdminFor(resource.data.schoolId, resource.data.department));
 
       allow create, update, delete: if false;
     }

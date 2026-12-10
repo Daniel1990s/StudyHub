@@ -6,6 +6,7 @@ import {
   createSystemNotification,
   getAdminServices,
   handleApiError,
+  requireAdminForDepartment,
   requireAdminForSchool,
   requireApprovedCaller,
   requireSuperAdmin,
@@ -29,6 +30,33 @@ const assignSchoolAdminSchema = z.object({
   revoke: z.boolean().optional(),
 });
 
+const assignDepartmentAdminSchema = z.object({
+  uid: z.string().min(1),
+  schoolId: z.string().optional(),
+  department: z.string().trim().min(1).max(80),
+  revoke: z.boolean().optional(),
+});
+
+const createDepartmentAdminSchema = z.object({
+  fullName: z.string().trim().min(2).max(80),
+  email: z.string().trim().email(),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters.')
+    .regex(/[A-Z]/, 'Include at least one uppercase letter.')
+    .regex(/[a-z]/, 'Include at least one lowercase letter.')
+    .regex(/[0-9]/, 'Include at least one number.'),
+  schoolId: z.string().optional(),
+  department: z.string().trim().min(1).max(80),
+});
+
+const updateStudentAcademicSchema = z.object({
+  uid: z.string().min(1),
+  grade: z.string().trim().max(40).optional(),
+  department: z.string().trim().max(80).optional(),
+  section: z.string().trim().max(40).optional(),
+});
+
 const updateUsernameSchema = z.object({
   uid: z.string().min(1),
   username: z
@@ -40,18 +68,26 @@ const updateUsernameSchema = z.object({
     .regex(/^[a-z0-9._-]+$/, 'Username may only contain lowercase letters, numbers, dots, underscores, and hyphens.'),
 });
 
-async function syncClaimsAndUser(uid: string, role: UserRole, accountStatus: string, schoolId?: string) {
+async function syncClaimsAndUser(
+  uid: string,
+  role: UserRole,
+  accountStatus: string,
+  schoolId?: string,
+  department?: string
+) {
   const { auth, db } = getAdminServices();
   await auth.setCustomUserClaims(uid, {
     role,
     accountStatus,
     ...(schoolId ? { schoolId } : {}),
+    ...(department ? { department } : {}),
   });
   await db.collection('users').doc(uid).set(
     {
       role,
       accountStatus,
       ...(schoolId ? { schoolId } : {}),
+      ...(department ? { department } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true }
@@ -563,6 +599,223 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       return res.json({ username });
+    }
+
+    if (action === 'assignDepartmentAdmin') {
+      const caller = await requireApprovedCaller(req);
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+        throw new ApiError(403, 'Only Super Admins or University Admins can assign Department Sub-Admins.');
+      }
+
+      const parsed = assignDepartmentAdminSchema.parse(payload);
+      const targetSchoolId = caller.role === 'school_admin' ? caller.schoolId : parsed.schoolId;
+      if (!targetSchoolId) {
+        throw new ApiError(400, 'University selection is required.');
+      }
+
+      const schoolSnap = await db.collection('schools').doc(targetSchoolId).get();
+      if (!schoolSnap.exists) {
+        throw new ApiError(404, 'Selected university was not found.');
+      }
+      const schoolData = schoolSnap.data()!;
+      const schoolDepts = Array.isArray(schoolData.departments) ? (schoolData.departments as string[]) : [];
+      if (
+        !parsed.revoke &&
+        schoolDepts.length > 0 &&
+        !schoolDepts.some((d) => d.trim().toLowerCase() === parsed.department.toLowerCase())
+      ) {
+        throw new ApiError(400, 'Selected department does not belong to this university.');
+      }
+
+      const userSnap = await db.collection('users').doc(parsed.uid).get();
+      if (!userSnap.exists) throw new ApiError(404, 'User not found.');
+      const target = userSnap.data()!;
+      if (target.role === 'super_admin') throw new ApiError(403, 'Cannot change Super Admin role.');
+      if (caller.role === 'school_admin') {
+        if (target.role === 'school_admin') {
+          throw new ApiError(403, 'University Admins cannot modify other University Admins.');
+        }
+        if (target.schoolId && target.schoolId !== caller.schoolId) {
+          throw new ApiError(403, 'Cannot manage users from another university.');
+        }
+      }
+
+      const nextRole: UserRole = parsed.revoke ? 'student' : 'department_admin';
+      await syncClaimsAndUser(
+        parsed.uid,
+        nextRole,
+        target.accountStatus ?? 'approved',
+        targetSchoolId,
+        parsed.department
+      );
+      if (schoolData.name) {
+        await db.collection('users').doc(parsed.uid).set({ schoolName: schoolData.name }, { merge: true });
+      }
+      await createSystemNotification({
+        recipientId: parsed.uid,
+        type: 'role_updated',
+        title: parsed.revoke ? 'Department Sub-Admin Role Revoked' : 'Assigned as Department Sub-Admin',
+        body: parsed.revoke
+          ? `Your Department Sub-Admin role for ${parsed.department} has been revoked.`
+          : `You have been assigned as Department Sub-Admin for ${parsed.department}.`,
+      });
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: parsed.revoke ? 'REVOKE_DEPARTMENT_ADMIN' : 'ASSIGN_DEPARTMENT_ADMIN',
+        targetType: 'user',
+        targetId: parsed.uid,
+        scope: caller.role === 'super_admin' ? 'global' : 'school',
+        schoolId: targetSchoolId,
+        department: parsed.department,
+      });
+      return res.json({ role: nextRole, schoolId: targetSchoolId, department: parsed.department });
+    }
+
+    if (action === 'createDepartmentAdminAccount') {
+      const caller = await requireApprovedCaller(req);
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+        throw new ApiError(403, 'Only Super Admins or University Admins can create Department Sub-Admin accounts.');
+      }
+
+      const parsed = createDepartmentAdminSchema.parse(payload);
+      const targetSchoolId = caller.role === 'school_admin' ? caller.schoolId : parsed.schoolId;
+      if (!targetSchoolId) {
+        throw new ApiError(400, 'University selection is required.');
+      }
+
+      const schoolSnap = await db.collection('schools').doc(targetSchoolId).get();
+      if (!schoolSnap.exists) {
+        throw new ApiError(404, 'Selected university was not found.');
+      }
+      const schoolData = schoolSnap.data()!;
+      const schoolDepts = Array.isArray(schoolData.departments) ? (schoolData.departments as string[]) : [];
+      if (
+        schoolDepts.length > 0 &&
+        !schoolDepts.some((d) => d.trim().toLowerCase() === parsed.department.toLowerCase())
+      ) {
+        throw new ApiError(400, 'Selected department does not belong to this university.');
+      }
+
+      const authUser = await auth.createUser({
+        email: parsed.email,
+        password: parsed.password,
+        displayName: parsed.fullName,
+        emailVerified: true,
+      });
+
+      const baseUsername = parsed.fullName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 16) || 'subadmin';
+      const username = `${baseUsername}_${authUser.uid.slice(0, 5)}`;
+
+      await db.collection('users').doc(authUser.uid).set({
+        uid: authUser.uid,
+        fullName: parsed.fullName,
+        username,
+        email: parsed.email,
+        photoURL: '',
+        schoolId: targetSchoolId,
+        schoolName: String(schoolData.name ?? ''),
+        grade: '',
+        department: parsed.department,
+        section: '',
+        bio: '',
+        interests: [],
+        skills: [],
+        role: 'department_admin',
+        accountStatus: 'approved',
+        emailVerified: true,
+        messagingPrivacy: 'school',
+        profileVisibility: 'school',
+        showSchool: true,
+        onlineStatusPreference: true,
+        showActivity: true,
+        allowDiscovery: true,
+        blockedUserIds: [],
+        connectionIds: [],
+        badges: [],
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      await auth.setCustomUserClaims(authUser.uid, {
+        role: 'department_admin',
+        accountStatus: 'approved',
+        schoolId: targetSchoolId,
+        department: parsed.department,
+      });
+
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'CREATE_DEPARTMENT_ADMIN',
+        targetType: 'user',
+        targetId: authUser.uid,
+        scope: caller.role === 'super_admin' ? 'global' : 'school',
+        schoolId: targetSchoolId,
+        department: parsed.department,
+        metadata: { email: parsed.email, fullName: parsed.fullName },
+      });
+
+      return res.json({
+        uid: authUser.uid,
+        role: 'department_admin',
+        schoolId: targetSchoolId,
+        department: parsed.department,
+      });
+    }
+
+    if (action === 'updateStudentAcademicInfo') {
+      const parsed = updateStudentAcademicSchema.parse(payload);
+      const targetRef = db.collection('users').doc(parsed.uid);
+      const targetSnap = await targetRef.get();
+      if (!targetSnap.exists) throw new ApiError(404, 'Student not found.');
+      const target = targetSnap.data()!;
+
+      const caller = await requireAdminForDepartment(
+        req,
+        String(target.schoolId ?? ''),
+        String(target.department ?? '')
+      );
+
+      if (parsed.uid === caller.uid && caller.role === 'department_admin') {
+        throw new ApiError(403, 'Department Sub-Admins cannot modify their own academic assignment.');
+      }
+      if (
+        caller.role === 'department_admin' &&
+        (target.role === 'super_admin' || target.role === 'school_admin' || target.role === 'department_admin')
+      ) {
+        throw new ApiError(403, 'Department Sub-Admins cannot manage administrator accounts.');
+      }
+      if (
+        caller.role === 'department_admin' &&
+        parsed.department !== undefined &&
+        parsed.department.trim().toLowerCase() !== String(caller.department ?? '').trim().toLowerCase()
+      ) {
+        throw new ApiError(403, 'Department Sub-Admins cannot reassign students to another department.');
+      }
+
+      const updates: Record<string, unknown> = {
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (parsed.grade !== undefined) updates.grade = parsed.grade;
+      if (parsed.section !== undefined) updates.section = parsed.section;
+      if (parsed.department !== undefined && (caller.role === 'super_admin' || caller.role === 'school_admin')) {
+        updates.department = parsed.department;
+      }
+
+      await targetRef.update(updates);
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'UPDATE_STUDENT_ACADEMIC_INFO',
+        targetType: 'user',
+        targetId: parsed.uid,
+        scope: caller.role === 'super_admin' ? 'global' : 'school',
+        schoolId: String(target.schoolId ?? ''),
+        department: String(updates.department ?? target.department ?? ''),
+        metadata: {
+          ...(parsed.grade !== undefined ? { grade: parsed.grade } : {}),
+          ...(parsed.section !== undefined ? { section: parsed.section } : {}),
+        },
+      });
+      return res.json({ ok: true });
     }
 
     throw new ApiError(400, 'Unknown action.');

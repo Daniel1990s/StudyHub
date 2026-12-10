@@ -1,4 +1,4 @@
-export type UserRole = 'super_admin' | 'school_admin' | 'project_leader' | 'student';
+export type UserRole = 'super_admin' | 'school_admin' | 'department_admin' | 'project_leader' | 'student';
 
 export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
@@ -88,6 +88,7 @@ export interface School {
   description?: string;
   location?: string;
   status: 'active' | 'inactive';
+  departments?: string[];
   studentCount?: number;
   createdAt: unknown;
   updatedAt: unknown;
@@ -350,6 +351,7 @@ export interface Announcement {
   content: string;
   scope: VisibilityScope;
   schoolId?: string;
+  department?: string;
   projectId?: string;
   groupId?: string;
   authorId: string;
@@ -400,6 +402,7 @@ export interface ContentReport {
   targetType: 'post' | 'comment' | 'resource' | 'user';
   targetId: string;
   schoolId?: string;
+  department?: string;
   reason: string;
   description?: string;
   status: 'open' | 'dismissed' | 'resolved';
@@ -417,6 +420,7 @@ export interface AuditLog {
   targetId: string;
   scope: 'global' | 'school';
   schoolId?: string;
+  department?: string;
   metadata?: Record<string, unknown>;
   createdAt: unknown;
 }

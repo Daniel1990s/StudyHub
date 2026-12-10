@@ -5,6 +5,7 @@ import {
   ApiError,
   getAdminServices,
   handleApiError,
+  requireAdminForDepartment,
   requireAdminForSchool,
   requireApprovedCaller,
   requireSuperAdmin,
@@ -126,9 +127,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const report = reportSnap.data()!;
 
       const caller = report.schoolId
-        ? await requireAdminForSchool(req, report.schoolId)
+        ? report.department
+          ? await requireAdminForDepartment(req, String(report.schoolId), String(report.department))
+          : await requireAdminForSchool(req, String(report.schoolId))
         : await requireApprovedCaller(req);
-      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin' && caller.role !== 'department_admin') {
         throw new ApiError(403, 'Moderator privileges required.');
       }
 
@@ -157,6 +160,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         metadata: { reportId, note: note ?? '' },
       });
       return res.json({ ok: true });
+    }
+
+    if (action === 'updateSchoolDepartments') {
+      const parsed = z
+        .object({
+          schoolId: z.string().optional(),
+          departments: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
+        })
+        .parse(payload);
+      const caller = await requireApprovedCaller(req);
+      if (caller.role !== 'super_admin' && caller.role !== 'school_admin') {
+        throw new ApiError(403, 'Only Super Admins or University Admins can manage departments.');
+      }
+      const targetSchoolId = caller.role === 'school_admin' ? caller.schoolId : parsed.schoolId;
+      if (!targetSchoolId) {
+        throw new ApiError(400, 'University ID is required.');
+      }
+      const cleanDepartments = Array.from(new Set(parsed.departments.map((d) => d.trim()).filter(Boolean)));
+      await db.collection('schools').doc(targetSchoolId).update({
+        departments: cleanDepartments,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'UPDATE_SCHOOL_DEPARTMENTS',
+        targetType: 'school',
+        targetId: targetSchoolId,
+        scope: caller.role === 'super_admin' ? 'global' : 'school',
+        schoolId: targetSchoolId,
+        metadata: { count: cleanDepartments.length },
+      });
+      return res.json({ departments: cleanDepartments });
     }
 
     throw new ApiError(400, 'Unknown action.');

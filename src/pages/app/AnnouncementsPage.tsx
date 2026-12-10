@@ -57,7 +57,13 @@ export function AnnouncementsPage() {
   });
 
   const canManageAnnouncement = (a: Announcement) =>
-    role === 'super_admin' || (role === 'school_admin' && a.scope === 'school' && a.schoolId === profile?.schoolId);
+    role === 'super_admin' ||
+    (role === 'school_admin' && a.scope === 'school' && a.schoolId === profile?.schoolId) ||
+    (role === 'department_admin' &&
+      a.scope === 'school' &&
+      a.schoolId === profile?.schoolId &&
+      Boolean(profile?.department) &&
+      (a.department ?? '').trim().toLowerCase() === profile!.department!.trim().toLowerCase());
 
   const canManagePoll = (p: Poll) =>
     role === 'super_admin' ||
@@ -92,9 +98,11 @@ export function AnnouncementsPage() {
           title: annTitle.trim(),
           content: annContent.trim(),
           priority: annPriority,
-          ...(role === 'super_admin'
-            ? { scope: effectiveScope, schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null }
-            : {}),
+          ...(role === 'department_admin'
+            ? { scope: 'school', schoolId: profile.schoolId ?? null, department: profile.department ?? null }
+            : role === 'super_admin'
+              ? { scope: effectiveScope, schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null }
+              : {}),
         });
         toast.success('Announcement updated.');
       } else {
@@ -103,6 +111,7 @@ export function AnnouncementsPage() {
           content: annContent.trim(),
           scope: effectiveScope,
           schoolId: effectiveScope === 'school' ? (profile.schoolId ?? null) : null,
+          ...(role === 'department_admin' && profile.department ? { department: profile.department } : {}),
           authorId: profile.uid,
           authorName: profile.fullName,
           priority: annPriority,

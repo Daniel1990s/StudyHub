@@ -6,6 +6,7 @@ import {
   Compass,
   FolderKanban,
   Globe2,
+  GraduationCap,
   Home,
   Megaphone,
   MessageSquare,
@@ -65,6 +66,12 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     to: '/app/admin/school',
     icon: Building2,
     roles: ['school_admin', 'super_admin'],
+  },
+  {
+    label: 'Department Admin',
+    to: '/app/admin/department',
+    icon: GraduationCap,
+    roles: ['department_admin'],
   },
 ];
 

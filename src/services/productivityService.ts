@@ -154,6 +154,7 @@ export async function createAnnouncement(params: {
   content: string;
   scope: VisibilityScope;
   schoolId?: string | null;
+  department?: string | null;
   authorId: string;
   authorName: string;
   priority: 'normal' | 'important' | 'urgent';
@@ -162,6 +163,7 @@ export async function createAnnouncement(params: {
   const ref = await addDoc(collection(db, 'announcements'), {
     ...params,
     schoolId: params.schoolId ?? null,
+    ...(params.department ? { department: params.department } : {}),
     createdAt: serverTimestamp(),
   });
   void callApi('/api/notify-broadcast', {
@@ -183,6 +185,7 @@ export async function updateAnnouncement(
     priority: 'normal' | 'important' | 'urgent';
     scope?: VisibilityScope;
     schoolId?: string | null;
+    department?: string | null;
   }
 ) {
   const db = requireDb();

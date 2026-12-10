@@ -37,6 +37,8 @@ import {
   callReactivateUser,
   callRejectRegistration,
   callReviewReport,
+  callAssignDepartmentAdmin,
+  callCreateDepartmentAdminAccount,
   callRevokeProjectLeader,
   callSuspendUser,
   callUpdatePlatformSettings,
@@ -50,6 +52,7 @@ import {
   fetchRegistrationRequests,
   fetchReports,
 } from '@/services/adminService';
+import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { formatDateTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
@@ -66,6 +69,12 @@ export function SuperAdminDashboardPage() {
   const [schoolSlug, setSchoolSlug] = useState('');
   const [schoolLocation, setSchoolLocation] = useState('');
   const [creatingSchool, setCreatingSchool] = useState(false);
+  const [subName, setSubName] = useState('');
+  const [subEmail, setSubEmail] = useState('');
+  const [subPassword, setSubPassword] = useState('');
+  const [subSchoolId, setSubSchoolId] = useState('');
+  const [subDept, setSubDept] = useState<string>(ETHIOPIAN_DEPARTMENTS[0]);
+  const [subCreating, setSubCreating] = useState(false);
 
   const statsQuery = useQuery({ queryKey: ['admin-stats'], queryFn: () => fetchPlatformOverviewStats() });
   const requestsQuery = useQuery({
@@ -495,10 +504,101 @@ export function SuperAdminDashboardPage() {
                 <option value="all">All roles</option>
                 <option value="student">Students</option>
                 <option value="project_leader">Project Leaders</option>
-                <option value="school_admin">School Admins</option>
+                <option value="department_admin">Department Sub-Admins</option>
+                <option value="school_admin">University Admins</option>
                 <option value="super_admin">Super Admin</option>
               </Select>
             </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Create Department Sub-Admin</CardTitle>
+                <CardDescription>
+                  Select a university and department within that university to create a Department Sub-Admin account.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {(() => {
+                  const activeSchools = (schoolsQuery.data ?? []).filter((s) => s.status === 'active');
+                  const effectiveSchoolId = subSchoolId || activeSchools[0]?.id || '';
+                  const selectedSchool = activeSchools.find((s) => s.id === effectiveSchoolId);
+                  const schoolDepts =
+                    selectedSchool?.departments && selectedSchool.departments.length > 0
+                      ? selectedSchool.departments
+                      : [...ETHIOPIAN_DEPARTMENTS];
+                  const effectiveDept = schoolDepts.includes(subDept) ? subDept : schoolDepts[0];
+
+                  return (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!subName.trim() || !subEmail.trim() || !subPassword || !effectiveSchoolId || !effectiveDept) {
+                          return;
+                        }
+                        setSubCreating(true);
+                        void callCreateDepartmentAdminAccount({
+                          fullName: subName.trim(),
+                          email: subEmail.trim(),
+                          password: subPassword,
+                          schoolId: effectiveSchoolId,
+                          department: effectiveDept,
+                        })
+                          .then(() => {
+                            toast.success(`Department Sub-Admin created for ${effectiveDept}.`);
+                            setSubName('');
+                            setSubEmail('');
+                            setSubPassword('');
+                            invalidateAll();
+                          })
+                          .catch((err) => toast.error(getFriendlyErrorMessage(err)))
+                          .finally(() => setSubCreating(false));
+                      }}
+                      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+                    >
+                      <Input
+                        placeholder="Full name *"
+                        value={subName}
+                        onChange={(e) => setSubName(e.target.value)}
+                        required
+                      />
+                      <Input
+                        type="email"
+                        placeholder="Email *"
+                        value={subEmail}
+                        onChange={(e) => setSubEmail(e.target.value)}
+                        required
+                      />
+                      <Input
+                        type="password"
+                        placeholder="Temp password *"
+                        value={subPassword}
+                        onChange={(e) => setSubPassword(e.target.value)}
+                        required
+                      />
+                      <Select value={effectiveSchoolId} onChange={(e) => setSubSchoolId(e.target.value)}>
+                        {activeSchools.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <div className="flex gap-2">
+                        <Select value={effectiveDept} onChange={(e) => setSubDept(e.target.value)}>
+                          {schoolDepts.map((dept) => (
+                            <option key={dept} value={dept}>
+                              {dept}
+                            </option>
+                          ))}
+                        </Select>
+                        <Button type="submit" disabled={subCreating || !effectiveSchoolId}>
+                          {subCreating ? 'Creating...' : 'Create'}
+                        </Button>
+                      </div>
+                    </form>
+                  );
+                })()}
+              </CardContent>
+            </Card>
 
             {filteredUsers.length === 0 ? (
               <EmptyState icon={Users} title="No matching users" description="Adjust your search or role filter." />
@@ -588,6 +688,29 @@ export function SuperAdminDashboardPage() {
                           >
                             {u.role === 'school_admin' ? 'Revoke Uni Admin' : 'Make Uni Admin'}
                           </Button>
+                          {u.schoolId && (u.department || u.role === 'department_admin') && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void callAssignDepartmentAdmin({
+                                  uid: u.uid,
+                                  schoolId: u.schoolId,
+                                  department: u.department || ETHIOPIAN_DEPARTMENTS[0],
+                                  revoke: u.role === 'department_admin',
+                                })
+                                  .then(() => {
+                                    toast.success('Department Sub-Admin role updated.');
+                                    invalidateAll();
+                                  })
+                                  .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                              }
+                            >
+                              {u.role === 'department_admin'
+                                ? 'Revoke Sub-Admin'
+                                : `Make Sub-Admin (${u.department})`}
+                            </Button>
+                          )}
                           {u.accountStatus === 'suspended' ? (
                             <Button
                               size="sm"
