@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { callApi } from '@/lib/api/client';
 import { requireDb } from '@/lib/firebase/config';
+import { isStudentDiscoverableToViewer, type DiscoveryViewer } from '@/services/communityService';
 import type {
   Announcement,
   CalendarEvent,
@@ -315,11 +316,12 @@ export interface SearchResults {
 }
 
 export interface SearchProvider {
-  searchAll(queryText: string, schoolId?: string, role?: string): Promise<SearchResults>;
+  searchAll(queryText: string, schoolId?: string, role?: string, viewer?: DiscoveryViewer | null): Promise<SearchResults>;
 }
 
 export const firestoreSearchProvider: SearchProvider = {
-  async searchAll(queryText: string, schoolId?: string, role?: string): Promise<SearchResults> {
+  async searchAll(queryText: string, _schoolId?: string, role?: string, viewer?: DiscoveryViewer | null): Promise<SearchResults> {
+    const schoolId = viewer?.schoolId ?? _schoolId;
     const qLower = queryText.trim().toLowerCase();
     if (!qLower) {
       return { students: [], schools: [], projects: [], groups: [], posts: [], resources: [] };
@@ -358,7 +360,7 @@ export const firestoreSearchProvider: SearchProvider = {
               .map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }))
               .filter(
                 (u) =>
-                  u.allowDiscovery !== false &&
+                  isStudentDiscoverableToViewer(u, viewer ?? null, role) &&
                   ((u.fullName ?? '').toLowerCase().includes(qLower) ||
                     (u.username ?? '').toLowerCase().includes(qLower) ||
                     (u.schoolName ?? '').toLowerCase().includes(qLower) ||

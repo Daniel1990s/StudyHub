@@ -22,7 +22,7 @@ import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
 
 export function ProfilePage() {
-  const { profile, role } = useAuth();
+  const { profile, role, refreshAuth } = useAuth();
   const projectsQuery = useQuery({
     queryKey: ['profile-projects-count', profile?.schoolId, profile?.uid, role],
     enabled: Boolean(profile?.uid),
@@ -201,6 +201,7 @@ export function ProfilePage() {
           .filter(Boolean),
       });
       clearPendingPhoto();
+      await refreshAuth();
       toast.success('Profile updated.');
       setEditing(false);
     } catch (err) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
@@ -16,11 +16,11 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/ui/empty-state';
-import { blockUser, fetchApprovedStudents } from '@/services/communityService';
+import { blockUser, subscribeToDiscoverableStudents } from '@/services/communityService';
 import { fetchResources, fetchVisibleProjects } from '@/services/collaborationService';
 import { fetchAllSchools, fetchPlatformSettings } from '@/services/adminService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import type { School } from '@/types';
+import type { School, UserProfile } from '@/types';
 
 export function GlobalCommunityPage() {
   const { role } = useAuth();
@@ -241,10 +241,32 @@ export function ExplorePage() {
   const [deptFilter, setDeptFilter] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(12);
 
-  const studentsQuery = useQuery({
-    queryKey: ['student-directory'],
-    queryFn: () => fetchApprovedStudents(),
-  });
+  const [students, setStudents] = useState<UserProfile[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentsError, setStudentsError] = useState(false);
+
+  useEffect(() => {
+    if (!profile?.uid) {
+      setStudents([]);
+      setStudentsLoading(false);
+      return;
+    }
+    setStudentsLoading(true);
+    setStudentsError(false);
+    const unsub = subscribeToDiscoverableStudents(
+      profile,
+      role,
+      (items) => {
+        setStudents(items);
+        setStudentsLoading(false);
+      },
+      () => {
+        setStudentsError(true);
+        setStudentsLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [profile?.uid, profile?.schoolId, profile?.department, profile?.blockedUserIds, role]);
   const projectsQuery = useQuery({
     queryKey: ['explore-projects', profile?.schoolId, profile?.uid, role],
     queryFn: () => fetchVisibleProjects(profile?.schoolId, profile?.uid, role),
@@ -259,9 +281,7 @@ export function ExplorePage() {
   });
 
   const qLower = search.trim().toLowerCase();
-  const filteredStudents = (studentsQuery.data ?? []).filter((s) => {
-    if (s.uid === profile?.uid) return false;
-    if (profile?.blockedUserIds?.includes(s.uid)) return false;
+  const filteredStudents = students.filter((s) => {
     const matchesSearch =
       !qLower ||
       (s.fullName ?? '').toLowerCase().includes(qLower) ||
@@ -290,9 +310,9 @@ export function ExplorePage() {
   );
 
   const isLoading =
-    studentsQuery.isLoading || projectsQuery.isLoading || resourcesQuery.isLoading || universitiesQuery.isLoading;
+    studentsLoading || projectsQuery.isLoading || resourcesQuery.isLoading || universitiesQuery.isLoading;
   const hasError =
-    studentsQuery.isError && projectsQuery.isError && resourcesQuery.isError && universitiesQuery.isError;
+    studentsError && projectsQuery.isError && resourcesQuery.isError && universitiesQuery.isError;
 
   const handleBlock = async (targetUid: string, name: string) => {
     if (!profile) return;
@@ -323,6 +343,21 @@ export function ExplorePage() {
           <p className="text-sm text-muted-foreground">
             Discover approved students, projects, learning resources, and universities.
           </p>
+          {role !== 'super_admin' && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {profile?.schoolId && profile?.department
+                ? `Student visibility: ${profile.schoolName || profile.schoolId} · ${profile.department} (all years/batches)`
+                : (
+                  <>
+                    Complete your University and Department in{' '}
+                    <Link to="/app/profile" className="text-primary underline">
+                      Profile
+                    </Link>{' '}
+                    to discover peers in your department.
+                  </>
+                )}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -405,8 +440,8 @@ export function ExplorePage() {
                               {student.fullName}
                             </h3>
                             <p className="text-xs text-muted-foreground truncate">
-                              {student.showSchool !== false ? student.schoolName || student.schoolId : 'University hidden'} ·{' '}
-                              {student.grade}
+                              {student.showSchool !== false ? student.schoolName || student.schoolId : 'University hidden'}
+                              {student.grade ? ` · ${student.grade}` : ''}
                             </p>
                             {(student.department || student.section) && (
                               <p className="text-[11px] text-muted-foreground truncate">

@@ -9,13 +9,16 @@ import {
   getDocs,
   increment,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  type Unsubscribe,
 } from 'firebase/firestore';
+import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
 import type {
@@ -25,7 +28,9 @@ import type {
   PostReaction,
   PostType,
   ReactionType,
+  School,
   UserProfile,
+  UserRole,
   VisibilityScope,
 } from '@/types';
 
@@ -268,20 +273,108 @@ export async function submitReport(params: {
   });
 }
 
-export async function fetchApprovedStudents(schoolIdFilter?: string): Promise<UserProfile[]> {
-  const db = requireDb();
-  const constraints = [where('accountStatus', '==', 'approved')];
-  if (schoolIdFilter) {
-    constraints.push(where('schoolId', '==', schoolIdFilter));
+export type DiscoveryViewer = Pick<UserProfile, 'uid' | 'schoolId' | 'department' | 'blockedUserIds'>;
+
+export function validateDiscoveryAcademicInfo(
+  student: Pick<UserProfile, 'schoolId' | 'department'>,
+  school?: (Pick<School, 'id' | 'status'> & { departments?: string[] }) | null
+): { valid: boolean; reason?: string } {
+  const schoolId = student.schoolId?.trim() ?? '';
+  const department = student.department?.trim() ?? '';
+  if (!schoolId) {
+    return { valid: false, reason: 'Please select a valid university before enabling profile discovery.' };
   }
-  const q = query(collection(db, 'users'), ...constraints, limit(150));
+  if (school && (school.id !== schoolId || school.status !== 'active')) {
+    return { valid: false, reason: 'Your selected university is not active or valid.' };
+  }
+  if (!department) {
+    return { valid: false, reason: 'Please select a valid department before enabling profile discovery.' };
+  }
+  if (school?.departments && school.departments.length > 0) {
+    const matchesSchoolDept = school.departments.some(
+      (d) => d.trim().toLowerCase() === department.toLowerCase()
+    );
+    if (!matchesSchoolDept) {
+      return { valid: false, reason: 'Selected department does not belong to your university.' };
+    }
+  } else {
+    const matchesKnownDept = ETHIOPIAN_DEPARTMENTS.some(
+      (d) => d.toLowerCase() === department.toLowerCase()
+    );
+    if (!matchesKnownDept && department.length < 2) {
+      return { valid: false, reason: 'Please enter a valid department name.' };
+    }
+  }
+  return { valid: true };
+}
+
+export function isStudentDiscoverableToViewer(
+  student: Pick<
+    UserProfile,
+    'uid' | 'schoolId' | 'department' | 'allowDiscovery' | 'profileVisibility' | 'blockedUserIds' | 'accountStatus'
+  >,
+  viewer?: DiscoveryViewer | null,
+  viewerRole?: UserRole | string
+): boolean {
+  if (student.accountStatus && student.accountStatus !== 'approved') return false;
+  if (student.allowDiscovery === false) return false;
+  if (student.profileVisibility === 'private') return false;
+  if (!student.schoolId?.trim() || !student.department?.trim()) return false;
+
+  if (!viewer) return false;
+  if (student.uid === viewer.uid) return false;
+  if (viewer.blockedUserIds?.includes(student.uid) || student.blockedUserIds?.includes(viewer.uid)) {
+    return false;
+  }
+
+  if (viewerRole === 'super_admin') return true;
+
+  const viewerSchoolId = viewer.schoolId?.trim() ?? '';
+  const viewerDepartment = viewer.department?.trim().toLowerCase() ?? '';
+  if (!viewerSchoolId || !viewerDepartment) return false;
+
+  // Strictly match University + Department ONLY (Year/Batch is NOT a visibility requirement)
+  return (
+    student.schoolId.trim() === viewerSchoolId &&
+    student.department.trim().toLowerCase() === viewerDepartment
+  );
+}
+
+export async function fetchApprovedStudents(
+  viewer?: DiscoveryViewer | null,
+  viewerRole?: UserRole | string
+): Promise<UserProfile[]> {
+  const db = requireDb();
+  const q = query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200));
   const snap = await getDocs(q);
   return snap.docs
     .map((d) => {
       const data = d.data() as UserProfile;
       return { ...data, uid: d.id, email: undefined };
     })
-    .filter((u) => u.allowDiscovery !== false);
+    .filter((u) =>
+      viewer ? isStudentDiscoverableToViewer(u, viewer, viewerRole) : u.allowDiscovery !== false
+    );
+}
+
+export function subscribeToDiscoverableStudents(
+  viewer: DiscoveryViewer | null | undefined,
+  viewerRole: UserRole | string | undefined,
+  onData: (items: UserProfile[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = requireDb();
+  const q = query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }))
+        .filter((u) => isStudentDiscoverableToViewer(u, viewer, viewerRole));
+      onData(items);
+    },
+    (err) => onError?.(err)
+  );
 }
 
 export async function updateMyProfile(uid: string, updates: Partial<UserProfile>) {

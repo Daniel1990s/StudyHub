@@ -208,7 +208,7 @@ export function AppLayout({
     setSearchError(false);
     const timer = setTimeout(() => {
       void firestoreSearchProvider
-        .searchAll(trimmed, profile?.schoolId, role)
+        .searchAll(trimmed, profile?.schoolId, role, profile)
         .then((res) => {
           setSearchResults(res);
           setSearchLoading(false);

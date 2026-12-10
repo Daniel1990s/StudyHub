@@ -71,8 +71,8 @@ export function SearchPage() {
   }, [input, activeCategory, setSearchParams]);
 
   const searchQuery = useQuery({
-    queryKey: ['global-search', debouncedQ, profile?.schoolId, role],
-    queryFn: () => firestoreSearchProvider.searchAll(debouncedQ, profile?.schoolId, role),
+    queryKey: ['global-search', debouncedQ, profile?.uid, profile?.schoolId, profile?.department, role],
+    queryFn: () => firestoreSearchProvider.searchAll(debouncedQ, profile?.schoolId, role, profile),
     enabled: debouncedQ.trim().length > 0,
   });
 

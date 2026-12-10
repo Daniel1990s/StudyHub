@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -11,19 +13,40 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { updateMyProfile } from '@/services/communityService';
+import { fetchAllSchools } from '@/services/adminService';
+import { updateMyProfile, validateDiscoveryAcademicInfo } from '@/services/communityService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { MessagingPrivacy, ProfileVisibility } from '@/types';
 
 export function SettingsPage() {
-  const { profile, logout } = useAuth();
+  const { profile, role, refreshAuth, logout } = useAuth();
+  const queryClient = useQueryClient();
   const { preference, setPreference, fontSize, setFontSize, density, setDensity, resetToDefault } = useThemeStore();
   const [blockedSearch, setBlockedSearch] = useState('');
 
+  const schoolsQuery = useQuery({
+    queryKey: ['settings-schools', role],
+    queryFn: () => fetchAllSchools(role),
+    enabled: Boolean(profile?.uid),
+  });
+  const mySchool = (schoolsQuery.data ?? []).find((s) => s.id === profile?.schoolId) ?? null;
+  const discoveryCheck = profile
+    ? validateDiscoveryAcademicInfo(profile, mySchool)
+    : { valid: false, reason: 'Profile is still loading.' };
+
   const updateSetting = async (patch: Record<string, unknown>) => {
     if (!profile) return;
+    if (patch.allowDiscovery === true) {
+      const check = validateDiscoveryAcademicInfo(profile, mySchool);
+      if (!check.valid) {
+        toast.error(check.reason ?? 'Complete your university and department before enabling discovery.');
+        return;
+      }
+    }
     try {
       await updateMyProfile(profile.uid, patch);
+      await refreshAuth();
+      void queryClient.invalidateQueries({ queryKey: ['global-search'] });
       toast.success('Privacy preference updated.');
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
@@ -149,15 +172,31 @@ export function SettingsPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Allow student directory discovery</p>
-                <p className="text-xs text-muted-foreground">Appear in search and student discovery filters.</p>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium">
+                    {profile?.allowDiscovery !== false ? 'Visible / Discoverable in Explore' : 'Hidden / Not Discoverable'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {profile?.allowDiscovery !== false
+                      ? 'Visible only to students in your university and department (all academic years/batches).'
+                      : 'Hidden from Explore, student search, and recommendations. Your account, projects, and chats are preserved.'}
+                  </p>
+                </div>
+                <Switch
+                  checked={profile?.allowDiscovery !== false}
+                  onCheckedChange={(v) => void updateSetting({ allowDiscovery: v })}
+                />
               </div>
-              <Switch
-                checked={profile?.allowDiscovery !== false}
-                onCheckedChange={(v) => void updateSetting({ allowDiscovery: v })}
-              />
+              {!discoveryCheck.valid && (
+                <p className="text-xs text-amber-400">
+                  {discoveryCheck.reason}{' '}
+                  <Link to="/app/profile" className="underline font-medium">
+                    Update academic info
+                  </Link>
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
