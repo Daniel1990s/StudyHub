@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
-import { BookOpen, Building2, FolderKanban, Globe2, GraduationCap, Loader2, LogOut, Menu, Search, Users, X } from 'lucide-react';
+import { BookOpen, Building2, FolderKanban, Globe2, GraduationCap, Loader2, LogOut, Menu, Pin, PinOff, Search, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -25,6 +25,9 @@ export function AppLayout({
 }) {
   const { profile, role, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => localStorage.getItem('studyhub_sidebar_pinned') === '1');
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const sidebarHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
@@ -234,11 +237,25 @@ export function AppLayout({
     );
   };
 
-  const navContent = (
+  const toggleSidebarPin = () => {
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('studyhub_sidebar_pinned', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const isDesktopExpanded = sidebarPinned || sidebarHovered;
+
+  const renderNavContent = (expanded: boolean) => (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center justify-between border-b border-border px-4">
+      <div className={cn('flex h-16 items-center border-b border-border', expanded ? 'justify-between px-4' : 'justify-center px-2')}>
         <Link to="/app" className="flex items-center gap-2.5 font-semibold" onClick={() => setSidebarOpen(false)}>
-          <span className="relative flex h-8 w-8 items-center justify-center rounded-lg brand-gradient text-white">
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg brand-gradient text-white">
             <GraduationCap className="h-4 w-4" />
             {hasTopLevelNotification && (
               <span
@@ -247,8 +264,20 @@ export function AppLayout({
               />
             )}
           </span>
-          <span className="text-base font-bold tracking-tight">StudyHub</span>
+          {expanded && <span className="text-base font-bold tracking-tight whitespace-nowrap">StudyHub</span>}
         </Link>
+        {expanded && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex h-8 w-8 text-muted-foreground hover:text-foreground"
+            title={sidebarPinned ? 'Unpin sidebar (collapse on leave)' : 'Pin sidebar open'}
+            aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar'}
+            onClick={toggleSidebarPin}
+          >
+            {sidebarPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -260,57 +289,78 @@ export function AppLayout({
         </Button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Workspace navigation">
+      <nav className={cn('flex-1 overflow-y-auto py-4 space-y-1', expanded ? 'px-3' : 'px-2')} aria-label="Workspace navigation">
         {MAIN_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
+          const badgeCount = getBadgeCount(item.badgeKey);
           return (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/app'}
+              title={!expanded ? item.label : undefined}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                  'relative flex items-center rounded-lg py-2 text-sm font-medium transition-all duration-150',
+                  expanded ? 'gap-3 px-3' : 'justify-center px-2',
                   isActive
-                    ? 'bg-primary/10 text-primary'
+                    ? 'bg-primary/15 text-primary'
                     : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
                 )
               }
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-              {renderBadge(item.badgeKey)}
+              <Icon className="h-4 w-4 shrink-0 transition-transform duration-150" />
+              {expanded ? (
+                <>
+                  <span className="truncate">{item.label}</span>
+                  {renderBadge(item.badgeKey)}
+                </>
+              ) : (
+                badgeCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive" />
+                )
+              )}
             </NavLink>
           );
         })}
 
         {visibleAdminItems.length > 0 && (
           <div className="pt-4 mt-4 border-t border-border space-y-1">
-            <p className="px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Administration</p>
+            {expanded && (
+              <p className="px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Administration</p>
+            )}
             {visibleAdminItems.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  title={!expanded ? item.label : undefined}
                   onClick={() => setSidebarOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                      'relative flex items-center rounded-lg py-2 text-sm font-medium transition-all duration-150',
+                      expanded ? 'gap-3 px-3' : 'justify-center px-2',
                       isActive
-                        ? 'bg-primary/10 text-primary'
+                        ? 'bg-primary/15 text-primary'
                         : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
                     )
                   }
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                  {pendingCount > 0 && (
-                    <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground">
-                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                      {pendingCount}
-                    </span>
+                  {expanded ? (
+                    <>
+                      <span className="truncate">{item.label}</span>
+                      {pendingCount > 0 && (
+                        <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                          {pendingCount}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    pendingCount > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive" />
                   )}
                 </NavLink>
               );
@@ -319,35 +369,60 @@ export function AppLayout({
         )}
       </nav>
 
-      <div className="border-t border-border p-3">
-        <div className="flex items-center gap-3 rounded-lg bg-secondary/50 p-2.5">
-          <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={profile?.onlineStatusPreference} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{profile?.fullName || 'Student'}</p>
-            <Badge variant="outline" className="mt-0.5 text-[10px] px-1.5 py-0">
-              {ROLE_LABELS[role]}
-            </Badge>
+      <div className={cn('border-t border-border', expanded ? 'p-3' : 'p-2')}>
+        {expanded ? (
+          <div className="flex items-center gap-3 rounded-lg bg-secondary/50 p-2.5">
+            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={profile?.onlineStatusPreference} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{profile?.fullName || 'Student'}</p>
+              <Badge variant="outline" className="mt-0.5 text-[10px] px-1.5 py-0">
+                {ROLE_LABELS[role]}
+              </Badge>
+            </div>
+            <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={() => void logout()}>
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
-          <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={() => void logout()}>
-            <LogOut className="h-4 w-4" />
-          </Button>
-        </div>
+        ) : (
+          <div className="flex justify-center">
+            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={profile?.onlineStatusPreference} />
+          </div>
+        )}
       </div>
     </div>
   );
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-border bg-card sticky top-0 h-screen">
-        {navContent}
+      {/* Desktop Sidebar (collapsed by default, expands on hover or when pinned) */}
+      <aside
+        onMouseEnter={() => {
+          if (sidebarHoverTimerRef.current) {
+            clearTimeout(sidebarHoverTimerRef.current);
+            sidebarHoverTimerRef.current = null;
+          }
+          setSidebarHovered(true);
+        }}
+        onMouseLeave={() => {
+          sidebarHoverTimerRef.current = setTimeout(() => {
+            setSidebarHovered(false);
+          }, 140);
+        }}
+        className={cn(
+          'hidden lg:block shrink-0 border-r border-border bg-card sticky top-0 h-screen transition-all duration-200 ease-out overflow-hidden',
+          isDesktopExpanded ? 'w-64' : 'w-16'
+        )}
+      >
+        {renderNavContent(isDesktopExpanded)}
       </aside>
 
       {/* Mobile Drawer */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-card border-r border-border h-full">{navContent}</aside>
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-card border-r border-border h-full">
+            {renderNavContent(true)}
+          </aside>
         </div>
       )}
 

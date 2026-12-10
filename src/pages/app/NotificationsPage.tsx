@@ -24,6 +24,7 @@ export function NotificationsPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [filter, setFilter] = useState<'all' | 'unread' | 'approvals' | 'messages' | 'tasks' | 'meetings'>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -138,12 +139,82 @@ export function NotificationsPage() {
               key={tab.id}
               size="sm"
               variant={filter === tab.id ? 'default' : 'outline'}
-              onClick={() => setFilter(tab.id)}
+              onClick={() => {
+                setFilter(tab.id);
+                setSelectedIds(new Set());
+              }}
             >
               {tab.label}
             </Button>
           ))}
         </div>
+
+        {filteredItems.length > 0 && (() => {
+          const visibleIds = filteredItems.map((n) => n.id);
+          const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+          const selectedVisibleIds = visibleIds.filter((id) => selectedIds.has(id));
+          const selectedUnreadIds = filteredItems
+            .filter((n) => selectedIds.has(n.id) && !n.read)
+            .map((n) => n.id);
+
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={() => {
+                    if (allSelected) {
+                      setSelectedIds(new Set());
+                    } else {
+                      setSelectedIds(new Set(visibleIds));
+                    }
+                  }}
+                />
+                <span>
+                  Select All ({selectedVisibleIds.length}/{visibleIds.length})
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  disabled={selectedUnreadIds.length === 0}
+                  onClick={() =>
+                    void markAllNotificationsRead(selectedUnreadIds)
+                      .then(() => {
+                        toast.success(`Marked ${selectedUnreadIds.length} notification(s) as read.`);
+                        setSelectedIds(new Set());
+                      })
+                      .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                  }
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  Mark as Read
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 text-xs"
+                  disabled={selectedVisibleIds.length === 0}
+                  onClick={() => {
+                    if (!window.confirm(`Delete ${selectedVisibleIds.length} selected notification(s)?`)) return;
+                    void clearAllNotifications(selectedVisibleIds)
+                      .then(() => {
+                        toast.success(`Deleted ${selectedVisibleIds.length} notification(s).`);
+                        setSelectedIds(new Set());
+                      })
+                      .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
 
         {filteredItems.length === 0 ? (
           <EmptyState
@@ -164,17 +235,34 @@ export function NotificationsPage() {
                   }`}
                 >
                   <CardContent className="flex items-start justify-between gap-4 p-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {!n.read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
-                        <span className="font-semibold text-sm">{n.title}</span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {target.label}
-                        </Badge>
-                        {!n.read && <Badge>New</Badge>}
+                    <div className="flex items-start gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${n.title}`}
+                        checked={selectedIds.has(n.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(n.id)) next.delete(n.id);
+                            else next.add(n.id);
+                            return next;
+                          });
+                        }}
+                        className="mt-1 shrink-0"
+                      />
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!n.read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
+                          <span className="font-semibold text-sm">{n.title}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {target.label}
+                          </Badge>
+                          {!n.read && <Badge>New</Badge>}
+                        </div>
+                        <p className="text-sm text-muted-foreground">{n.body}</p>
+                        <p className="text-xs text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
                       </div>
-                      <p className="text-sm text-muted-foreground">{n.body}</p>
-                      <p className="text-xs text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {!n.read && (
