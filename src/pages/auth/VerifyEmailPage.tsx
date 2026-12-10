@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, LogOut, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,7 +17,49 @@ export function VerifyEmailPage() {
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [humanAnswer, setHumanAnswer] = useState('');
+  const autoSentUidRef = useRef<string | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!firebaseUser || firebaseUser.emailVerified) return;
+    const key = `studyhub_verif_sent_${firebaseUser.uid}`;
+    let status: string | null = null;
+    try {
+      status = sessionStorage.getItem(key);
+    } catch {
+      status = null;
+    }
+    if (status === '1' || status === 'pending' || autoSentUidRef.current === firebaseUser.uid) {
+      return;
+    }
+    autoSentUidRef.current = firebaseUser.uid;
+    try {
+      sessionStorage.setItem(key, 'pending');
+    } catch {
+      // ignore
+    }
+    setSending(true);
+    resendVerification(firebaseUser)
+      .then(() => {
+        try {
+          sessionStorage.setItem(key, '1');
+        } catch {
+          // ignore
+        }
+        toast.success('Verification email sent. Please check your inbox.');
+      })
+      .catch((error) => {
+        try {
+          sessionStorage.removeItem(key);
+        } catch {
+          // ignore
+        }
+        toast.error(getFriendlyErrorMessage(error, 'Could not send verification email.'));
+      })
+      .finally(() => {
+        setSending(false);
+      });
+  }, [firebaseUser]);
 
   const challenge = useMemo(() => {
     const a = Math.floor(Math.random() * 8) + 2;
@@ -30,6 +72,11 @@ export function VerifyEmailPage() {
     setSending(true);
     try {
       await resendVerification(firebaseUser);
+      try {
+        sessionStorage.setItem(`studyhub_verif_sent_${firebaseUser.uid}`, '1');
+      } catch {
+        // ignore
+      }
       toast.success('Verification email sent. Please check your inbox.');
     } catch (error) {
       toast.error(getFriendlyErrorMessage(error, 'Could not resend verification email.'));

@@ -84,6 +84,30 @@ export async function registerStudent(payload: RegisterPayload) {
     // ignore storage quota errors
   }
 
+  try {
+    sessionStorage.setItem(`studyhub_verif_sent_${user.uid}`, 'pending');
+  } catch {
+    // ignore storage quota errors
+  }
+
+  const verificationPromise = sendEmailVerification(user)
+    .then(() => {
+      try {
+        sessionStorage.setItem(`studyhub_verif_sent_${user.uid}`, '1');
+      } catch {
+        // ignore
+      }
+      return true;
+    })
+    .catch(() => {
+      try {
+        sessionStorage.removeItem(`studyhub_verif_sent_${user.uid}`);
+      } catch {
+        // ignore
+      }
+      return false;
+    });
+
   const usernameBase = payload.fullName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
@@ -142,7 +166,7 @@ export async function registerStudent(payload: RegisterPayload) {
 
   await batch.commit();
   await updateProfile(user, { displayName: payload.fullName }).catch(() => null);
-  await sendEmailVerification(user);
+  await verificationPromise;
 
   if (payload.photoFile) {
     try {
