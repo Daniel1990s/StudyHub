@@ -47,6 +47,7 @@
     --input: 220 34% 23%;
     --ring: 239 84% 67%;
   }
+}
 
   .theme-midnight {
     --background: 222 60% 4%;
@@ -280,7 +281,6 @@
     --border: 215 16% 83%;
     --input: 215 16% 83%;
   }
-}
 
 @layer base {
   * {
