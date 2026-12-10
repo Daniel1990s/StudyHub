@@ -137,4 +137,56 @@ describe('Explore University & Department Visibility', () => {
       }).allowed
     ).toBe(true);
   });
+
+  it('8. Admins (super_admin, school_admin, department_admin) can see private profiles within their scope', () => {
+    const privateStudent = {
+      ...baseStudent,
+      profileVisibility: 'private' as const,
+      allowDiscovery: false,
+    };
+
+    // Regular student cannot see private profile
+    expect(isStudentDiscoverableToViewer(privateStudent, viewer, 'student')).toBe(false);
+
+    // Super Admin can see private profiles across all universities and departments
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...privateStudent, schoolId: 'astu', department: 'Law' },
+        { uid: 'sa-1', schoolId: '', department: '', blockedUserIds: [] },
+        'super_admin'
+      )
+    ).toBe(true);
+
+    // University Admin can see private profiles within their own university (any department), not other universities
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...privateStudent, department: 'Law' },
+        { uid: 'ua-1', schoolId: 'aau', department: '', blockedUserIds: [] },
+        'school_admin'
+      )
+    ).toBe(true);
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...privateStudent, schoolId: 'astu' },
+        { uid: 'ua-1', schoolId: 'aau', department: '', blockedUserIds: [] },
+        'school_admin'
+      )
+    ).toBe(false);
+
+    // Department Sub-Admin can see private profiles within their own university + department only
+    expect(
+      isStudentDiscoverableToViewer(
+        privateStudent,
+        { uid: 'da-1', schoolId: 'aau', department: 'Computer Science', blockedUserIds: [] },
+        'department_admin'
+      )
+    ).toBe(true);
+    expect(
+      isStudentDiscoverableToViewer(
+        { ...privateStudent, department: 'Law' },
+        { uid: 'da-1', schoolId: 'aau', department: 'Computer Science', blockedUserIds: [] },
+        'department_admin'
+      )
+    ).toBe(false);
+  });
 });

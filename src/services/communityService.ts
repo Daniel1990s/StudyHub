@@ -319,17 +319,36 @@ export function isStudentDiscoverableToViewer(
   viewerRole?: UserRole | string
 ): boolean {
   if (student.accountStatus && student.accountStatus !== 'approved') return false;
+  if (!viewer) return false;
+  if (student.uid === viewer.uid) return false;
+
+  // Admins (Super Admin, University Admin, Department Sub-Admin) can see profiles within their scope
+  // even when profileVisibility is 'private' or allowDiscovery is false.
+  if (viewerRole === 'super_admin') return true;
+
+  if (viewerRole === 'school_admin') {
+    const viewerSchoolId = viewer.schoolId?.trim() ?? '';
+    return Boolean(viewerSchoolId && student.schoolId?.trim() === viewerSchoolId);
+  }
+
+  if (viewerRole === 'department_admin') {
+    const viewerSchoolId = viewer.schoolId?.trim() ?? '';
+    const viewerDepartment = viewer.department?.trim().toLowerCase() ?? '';
+    return Boolean(
+      viewerSchoolId &&
+        viewerDepartment &&
+        student.schoolId?.trim() === viewerSchoolId &&
+        student.department?.trim().toLowerCase() === viewerDepartment
+    );
+  }
+
   if (student.allowDiscovery === false) return false;
   if (student.profileVisibility === 'private') return false;
   if (!student.schoolId?.trim() || !student.department?.trim()) return false;
 
-  if (!viewer) return false;
-  if (student.uid === viewer.uid) return false;
   if (viewer.blockedUserIds?.includes(student.uid) || student.blockedUserIds?.includes(viewer.uid)) {
     return false;
   }
-
-  if (viewerRole === 'super_admin') return true;
 
   const viewerSchoolId = viewer.schoolId?.trim() ?? '';
   const viewerDepartment = viewer.department?.trim().toLowerCase() ?? '';

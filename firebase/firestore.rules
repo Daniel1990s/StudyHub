@@ -767,7 +767,8 @@ service cloud.firestore {
       allow read: if isSuperAdmin() ||
         isOwner(uid) ||
         (isApproved() && resource.data.accountStatus == 'approved') ||
-        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId));
+        ('schoolId' in resource.data && isSchoolAdminFor(resource.data.schoolId)) ||
+        ('schoolId' in resource.data && 'department' in resource.data && isDepartmentAdminFor(resource.data.schoolId, resource.data.department));
 
       allow create: if isOwner(uid) && isValidUserCreate(uid);
 
