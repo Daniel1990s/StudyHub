@@ -18,9 +18,11 @@ import {
   callAssignDepartmentAdmin,
   callAssignProjectLeader,
   callCreateDepartmentAdminAccount,
+  callReactivateUser,
   callRejectRegistration,
   callReviewReport,
   callRevokeProjectLeader,
+  callSuspendUser,
   callUpdateSchoolDepartments,
   fetchAdminUsers,
   fetchAllSchools,
@@ -263,6 +265,9 @@ export function SchoolAdminDashboardPage() {
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{u.fullName}</span>
                         <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
+                        {u.accountStatus === 'suspended' && (
+                          <Badge variant="destructive">Suspended</Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {u.grade} · {u.accountStatus}
@@ -343,6 +348,38 @@ export function SchoolAdminDashboardPage() {
                         >
                           Revoke Sub-Admin
                         </Button>
+                      )}
+                      {u.role !== 'super_admin' && u.role !== 'school_admin' && (
+                        u.accountStatus === 'suspended' ? (
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void callReactivateUser(u.uid)
+                                .then(() => {
+                                  toast.success(`${u.fullName} reactivated.`);
+                                  refresh();
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            Reactivate
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() =>
+                              void callSuspendUser(u.uid, 'Suspended by University Admin')
+                                .then(() => {
+                                  toast.success(`${u.fullName} suspended.`);
+                                  refresh();
+                                })
+                                .catch((e) => toast.error(getFriendlyErrorMessage(e)))
+                            }
+                          >
+                            Suspend
+                          </Button>
+                        )
                       )}
                     </div>
                   </CardContent>

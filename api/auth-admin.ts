@@ -492,7 +492,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    if (action === 'suspendUser' || action === 'reactivateUser') {
+    if (action === 'suspendUser') {
       const { uid, reason } = uidSchema.parse(payload);
       const caller = await requireApprovedCaller(req);
       const userSnap = await db.collection('users').doc(uid).get();
@@ -503,11 +503,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(403, 'Insufficient permissions.');
       }
 
-      // Erase suspended user from users & registrationRequests and disable Auth account
       await auth.revokeRefreshTokens(uid).catch(() => null);
       await auth.updateUser(uid, { disabled: true }).catch(() => null);
-      await db.collection('users').doc(uid).delete();
-      await db.collection('registrationRequests').doc(uid).delete().catch(() => null);
+      await syncClaimsAndUser(
+        uid,
+        (target.role as UserRole | undefined) ?? 'student',
+        'suspended',
+        target.schoolId as string | undefined,
+        target.department as string | undefined
+      );
+      await db.collection('users').doc(uid).set(
+        {
+          accountStatus: 'suspended',
+          suspendedReason: reason ?? '',
+          suspendedAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
 
       await writeAuditLog({
         actorId: caller.uid,
@@ -516,9 +529,55 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         targetId: uid,
         scope: caller.role === 'super_admin' ? 'global' : 'school',
         schoolId: target.schoolId,
-        metadata: { ...(reason ? { reason } : {}), erased: true },
+        ...(target.department ? { department: String(target.department) } : {}),
+        metadata: { ...(reason ? { reason } : {}) },
       });
-      return res.json({ status: 'suspended', erased: true });
+      return res.json({ status: 'suspended' });
+    }
+
+    if (action === 'reactivateUser') {
+      const { uid } = uidSchema.parse(payload);
+      const caller = await requireApprovedCaller(req);
+      const userSnap = await db.collection('users').doc(uid).get();
+      if (!userSnap.exists) throw new ApiError(404, 'User not found.');
+      const target = userSnap.data()!;
+      if (caller.role !== 'super_admin' && (caller.role !== 'school_admin' || caller.schoolId !== target.schoolId)) {
+        throw new ApiError(403, 'Insufficient permissions.');
+      }
+
+      await auth.updateUser(uid, { disabled: false }).catch(() => null);
+      await syncClaimsAndUser(
+        uid,
+        (target.role as UserRole | undefined) ?? 'student',
+        'approved',
+        target.schoolId as string | undefined,
+        target.department as string | undefined
+      );
+      await db.collection('users').doc(uid).set(
+        {
+          accountStatus: 'approved',
+          suspendedReason: FieldValue.delete(),
+          suspendedAt: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await createSystemNotification({
+        recipientId: uid,
+        type: 'account_reactivated',
+        title: 'Account Reactivated',
+        body: 'Your StudyHub account has been reactivated by an administrator.',
+      });
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'REACTIVATE_USER',
+        targetType: 'user',
+        targetId: uid,
+        scope: caller.role === 'super_admin' ? 'global' : 'school',
+        schoolId: target.schoolId,
+        ...(target.department ? { department: String(target.department) } : {}),
+      });
+      return res.json({ status: 'approved' });
     }
 
     if (action === 'assignSchoolAdmin') {

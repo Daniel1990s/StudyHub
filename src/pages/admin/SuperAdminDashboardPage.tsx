@@ -197,7 +197,7 @@ export function SuperAdminDashboardPage() {
   const allUsers = usersQuery.data ?? [];
   const userCategoryCounts = {
     all: allUsers.length,
-    student: allUsers.filter((u) => u.role === 'student').length,
+    student: allUsers.filter((u) => u.role === 'student' && u.accountStatus !== 'suspended').length,
     school_admin: allUsers.filter((u) => u.role === 'school_admin').length,
     department_admin: allUsers.filter((u) => u.role === 'department_admin').length,
     project_leader: allUsers.filter((u) => u.role === 'project_leader').length,
@@ -223,6 +223,7 @@ export function SuperAdminDashboardPage() {
       return false;
     }
     if (roleFilter === 'student') {
+      if (u.accountStatus === 'suspended') return false;
       if (studentSchoolFilter && u.schoolId !== studentSchoolFilter) return false;
       if (
         studentDeptFilter &&
@@ -717,7 +718,7 @@ export function SuperAdminDashboardPage() {
                           <span className="font-semibold">{u.fullName}</span>
                           {u.username && <span className="text-xs text-muted-foreground">@{u.username}</span>}
                           <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
-                          <Badge variant={u.accountStatus === 'approved' ? 'success' : 'warning'}>
+                          <Badge variant={u.accountStatus === 'approved' ? 'success' : u.accountStatus === 'suspended' ? 'destructive' : 'warning'}>
                             {u.accountStatus}
                           </Badge>
                         </div>
