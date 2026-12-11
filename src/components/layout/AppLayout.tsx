@@ -266,9 +266,9 @@ export function AppLayout({
         <Link to="/app" className="flex items-center gap-2.5 font-semibold" onClick={() => setSidebarOpen(false)}>
           <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <img
-              src="/studyhub-logo.jpg"
+              src="/studyhub-logo.png"
               alt="StudyHub logo"
-              className="h-8 w-8 rounded-lg object-cover ring-1 ring-border/60"
+              className="h-8 w-8 rounded-lg object-contain bg-white/95 p-0.5 ring-1 ring-border/60"
             />
             {hasTopLevelNotification && (
               <span

@@ -29,9 +29,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
             <img
-              src="/studyhub-logo.jpg"
+              src="/studyhub-logo.png"
               alt="StudyHub logo"
-              className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-border/60"
+              className="h-9 w-9 rounded-xl object-contain bg-white/95 p-0.5 shadow-sm ring-1 ring-border/60"
             />
             <span className="text-lg font-bold">StudyHub</span>
           </Link>
@@ -104,7 +104,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <footer className="border-t border-border bg-card/50">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <img src="/studyhub-logo.jpg" alt="StudyHub logo" className="h-5 w-5 rounded object-cover" />
+            <img src="/studyhub-logo.png" alt="StudyHub logo" className="h-5 w-5 rounded object-contain bg-white/95 p-0.5" />
             <span>StudyHub — Multi-School Student Collaboration Platform</span>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-sm text-muted-foreground">

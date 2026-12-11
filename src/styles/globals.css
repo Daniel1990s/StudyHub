@@ -357,9 +357,8 @@
 .dark input[type='time']::-webkit-calendar-picker-indicator,
 .dark input[type='month']::-webkit-calendar-picker-indicator,
 .dark input[type='week']::-webkit-calendar-picker-indicator {
-  filter: invert(0.92) brightness(1.15);
-  opacity: 0.9;
   cursor: pointer;
+  opacity: 0.9;
 }
 
 .dark input[type='date']::-webkit-calendar-picker-indicator:hover,
