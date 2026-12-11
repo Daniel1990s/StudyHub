@@ -68,6 +68,38 @@ const updateUsernameSchema = z.object({
     .regex(/^[a-z0-9._-]+$/, 'Username may only contain lowercase letters, numbers, dots, underscores, and hyphens.'),
 });
 
+async function generateUniqueUsername(
+  db: FirebaseFirestore.Firestore,
+  fullName: string,
+  uid: string,
+  reservedSet?: Set<string>
+): Promise<string> {
+  const parts = fullName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const rawBase = (parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || 'student')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 22);
+  const base = rawBase.length >= 2 ? rawBase : 'student';
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = attempt === 0 ? base : `${base}${attempt + 1}`;
+    if (reservedSet?.has(candidate)) continue;
+    const snap = await db.collection('users').where('username', '==', candidate).limit(1).get();
+    if (snap.empty || snap.docs[0].id === uid) {
+      reservedSet?.add(candidate);
+      return candidate;
+    }
+  }
+
+  const fallback = `${base.slice(0, 14)}_${uid.slice(0, 5)}`;
+  reservedSet?.add(fallback);
+  return fallback;
+}
+
 async function syncClaimsAndUser(
   uid: string,
   role: UserRole,
@@ -404,19 +436,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (action === 'approveRegistration') {
         if (reqData.status === 'approved') return res.json({ status: 'already_approved' });
         await auth.updateUser(uid, { disabled: false }).catch(() => null);
-        const userSnap = await db.collection('users').doc(uid).get();
+        const [userSnap, approverSnap] = await Promise.all([
+          db.collection('users').doc(uid).get(),
+          db.collection('users').doc(caller.uid).get(),
+        ]);
+        const approverName = String(approverSnap.data()?.fullName ?? 'Administrator');
         const currentRole = (userSnap.data()?.role as UserRole | undefined) ?? 'student';
         const safeRole: UserRole = currentRole === 'super_admin' ? 'super_admin' : currentRole;
+        const targetFullName = String(userSnap.data()?.fullName ?? reqData.fullName ?? 'Student');
+
+        let assignedUsername = String(userSnap.data()?.username ?? '').trim().toLowerCase();
+        let needsUsername = assignedUsername.length < 2;
+        if (!needsUsername) {
+          const dupSnap = await db.collection('users').where('username', '==', assignedUsername).limit(2).get();
+          if (dupSnap.docs.some((d) => d.id !== uid)) {
+            needsUsername = true;
+          }
+        }
+        if (needsUsername) {
+          assignedUsername = await generateUniqueUsername(db, targetFullName, uid);
+        }
 
         if (!userSnap.exists) {
-          const usernameBase = String(reqData.fullName ?? 'student')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '')
-            .slice(0, 16);
           await db.collection('users').doc(uid).set({
             uid,
-            fullName: reqData.fullName ?? 'Student',
-            username: `${usernameBase || 'student'}_${uid.slice(0, 5)}`,
+            fullName: targetFullName,
+            username: assignedUsername,
             email: reqData.email ?? '',
             photoURL: '',
             schoolId: reqData.schoolId ?? '',
@@ -439,15 +484,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             blockedUserIds: [],
             connectionIds: [],
             badges: [],
+            approvedBy: caller.uid,
+            approvedByName: approverName,
+            approvedAt: FieldValue.serverTimestamp(),
             createdAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),
           });
+        } else {
+          await db.collection('users').doc(uid).set(
+            {
+              username: assignedUsername,
+              approvedBy: caller.uid,
+              approvedByName: approverName,
+              approvedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
         }
 
         await syncClaimsAndUser(uid, safeRole, 'approved', reqData.schoolId);
         await reqRef.update({
           status: 'approved',
           reviewedBy: caller.uid,
+          reviewedByName: approverName,
           reviewedAt: FieldValue.serverTimestamp(),
           reviewNote: note ?? '',
         });
@@ -455,7 +515,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           recipientId: uid,
           type: 'registration_approved',
           title: 'Registration Approved',
-          body: 'Welcome to StudyHub! Your student account has been approved.',
+          body: `Welcome to StudyHub! Your account (@${assignedUsername}) was approved by ${approverName}.`,
           targetType: 'dashboard',
           targetId: 'home',
         });
@@ -466,9 +526,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           targetId: uid,
           scope: caller.role === 'super_admin' ? 'global' : 'school',
           schoolId: reqData.schoolId,
-          metadata: { note: note ?? '' },
+          metadata: { note: note ?? '', username: assignedUsername, approvedByName: approverName },
         });
-        return res.json({ status: 'approved' });
+        return res.json({ status: 'approved', username: assignedUsername, approvedByName: approverName });
       } else {
         // Disable Auth & erase from users, while keeping rejected request in Approval tab so it can be re-approved
         await auth.updateUser(uid, { disabled: true }).catch(() => null);
@@ -755,15 +815,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(400, 'Selected department does not belong to this university.');
       }
 
-      const authUser = await auth.createUser({
-        email: parsed.email,
-        password: parsed.password,
-        displayName: parsed.fullName,
-        emailVerified: true,
-      });
+      const [authUser, approverSnap] = await Promise.all([
+        auth.createUser({
+          email: parsed.email,
+          password: parsed.password,
+          displayName: parsed.fullName,
+          emailVerified: true,
+        }),
+        db.collection('users').doc(caller.uid).get(),
+      ]);
 
-      const baseUsername = parsed.fullName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 16) || 'subadmin';
-      const username = `${baseUsername}_${authUser.uid.slice(0, 5)}`;
+      const approverName = String(approverSnap.data()?.fullName ?? 'Administrator');
+      const username = await generateUniqueUsername(db, parsed.fullName, authUser.uid);
 
       await db.collection('users').doc(authUser.uid).set({
         uid: authUser.uid,
@@ -791,6 +854,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         blockedUserIds: [],
         connectionIds: [],
         badges: [],
+        approvedBy: caller.uid,
+        approvedByName: approverName,
+        approvedAt: FieldValue.serverTimestamp(),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -875,6 +941,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
       });
       return res.json({ ok: true });
+    }
+
+    if (action === 'backfillUniqueUsernames') {
+      const caller = await requireSuperAdmin(req);
+      const usersSnap = await db.collection('users').limit(500).get();
+      const used = new Set<string>();
+      const updates: Array<{ uid: string; username: string }> = [];
+
+      for (const d of usersSnap.docs) {
+        const data = d.data();
+        const existing = String(data.username ?? '').trim().toLowerCase();
+        if (existing.length >= 2 && !used.has(existing)) {
+          used.add(existing);
+        } else {
+          const next = await generateUniqueUsername(db, String(data.fullName ?? 'student'), d.id, used);
+          updates.push({ uid: d.id, username: next });
+        }
+      }
+
+      for (let i = 0; i < updates.length; i += 400) {
+        const batch = db.batch();
+        for (const item of updates.slice(i, i + 400)) {
+          batch.update(db.collection('users').doc(item.uid), {
+            username: item.username,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+
+      await writeAuditLog({
+        actorId: caller.uid,
+        action: 'BACKFILL_UNIQUE_USERNAMES',
+        targetType: 'users',
+        targetId: 'all',
+        scope: 'global',
+        metadata: { updatedCount: updates.length },
+      });
+
+      return res.json({ updatedCount: updates.length });
     }
 
     throw new ApiError(400, 'Unknown action.');

@@ -285,6 +285,7 @@ service cloud.firestore {
         'schoolId', 'schoolName', 'grade', 'department', 'section', 'projectGroup', 'bio',
         'interests', 'skills', 'location', 'socialLinks',
         'role', 'accountStatus', 'emailVerified',
+        'approvedBy', 'approvedByName', 'approvedAt', 'suspendedReason', 'suspendedAt',
         'messagingPrivacy', 'profileVisibility', 'showSchool',
         'onlineStatusPreference', 'showActivity', 'allowDiscovery',
         'blockedUserIds', 'connectionIds', 'badges',
@@ -317,6 +318,11 @@ service cloud.firestore {
         request.resource.data.role in ['super_admin', 'school_admin', 'department_admin', 'project_leader', 'student'] &&
         request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         request.resource.data.emailVerified is bool &&
+        isValidOptionalString('approvedBy', 0, 128) &&
+        isValidOptionalString('approvedByName', 0, 100) &&
+        (!('approvedAt' in request.resource.data) || request.resource.data.approvedAt is timestamp) &&
+        isValidOptionalString('suspendedReason', 0, 500) &&
+        (!('suspendedAt' in request.resource.data) || request.resource.data.suspendedAt is timestamp) &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         (!('profileVisibility' in request.resource.data) || request.resource.data.profileVisibility in ['public', 'school', 'private']) &&
         isValidOptionalBool('showSchool') &&
@@ -342,7 +348,7 @@ service cloud.firestore {
     function isValidUserUpdate() {
       return hasOnlyAllowedFields(userAllowedFields()) &&
         hasRequiredFields(['uid', 'fullName', 'role', 'accountStatus', 'emailVerified', 'updatedAt']) &&
-        areImmutableFieldsUnchanged(['uid', 'role', 'accountStatus', 'emailVerified', 'schoolId', 'badges', 'createdAt']) &&
+        areImmutableFieldsUnchanged(['uid', 'role', 'accountStatus', 'emailVerified', 'schoolId', 'badges', 'createdAt', 'approvedBy', 'approvedByName', 'approvedAt', 'suspendedReason', 'suspendedAt']) &&
         (!(hasRole('department_admin') || resource.data.role == 'department_admin') || areImmutableFieldsUnchanged(['department'])) &&
         validStringLength('uid', 1, 128) &&
         validStringLength('fullName', 1, 100) &&
@@ -366,6 +372,11 @@ service cloud.firestore {
         request.resource.data.role in ['super_admin', 'school_admin', 'department_admin', 'project_leader', 'student'] &&
         request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         request.resource.data.emailVerified is bool &&
+        isValidOptionalString('approvedBy', 0, 128) &&
+        isValidOptionalString('approvedByName', 0, 100) &&
+        (!('approvedAt' in request.resource.data) || request.resource.data.approvedAt is timestamp) &&
+        isValidOptionalString('suspendedReason', 0, 500) &&
+        (!('suspendedAt' in request.resource.data) || request.resource.data.suspendedAt is timestamp) &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         (!('profileVisibility' in request.resource.data) || request.resource.data.profileVisibility in ['public', 'school', 'private']) &&
         isValidOptionalBool('showSchool') &&

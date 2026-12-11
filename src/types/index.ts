@@ -75,6 +75,9 @@ export interface UserProfile {
   blockedUserIds?: string[];
   connectionIds?: string[];
   badges?: string[];
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedAt?: unknown;
   createdAt: unknown;
   updatedAt: unknown;
   lastActiveAt?: unknown;
@@ -112,6 +115,7 @@ export interface RegistrationRequest {
   submittedAt: unknown;
   reviewedAt?: unknown;
   reviewedBy?: string;
+  reviewedByName?: string;
   reviewNote?: string;
 }
 

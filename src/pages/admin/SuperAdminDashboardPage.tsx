@@ -38,6 +38,7 @@ import {
   callRejectRegistration,
   callReviewReport,
   callAssignDepartmentAdmin,
+  callBackfillUniqueUsernames,
   callCreateDepartmentAdminAccount,
   callRevokeProjectLeader,
   callSuspendUser,
@@ -115,6 +116,25 @@ export function SuperAdminDashboardPage() {
     void qc.invalidateQueries({ queryKey: ['admin-schools'] });
     void qc.invalidateQueries({ queryKey: ['admin-reports'] });
     void qc.invalidateQueries({ queryKey: ['admin-audit'] });
+  };
+
+  const [backfillingUsernames, setBackfillingUsernames] = useState(false);
+
+  const handleBackfillUsernames = async () => {
+    setBackfillingUsernames(true);
+    try {
+      const result = await callBackfillUniqueUsernames();
+      toast.success(
+        result.updatedCount > 0
+          ? `Assigned unique usernames to ${result.updatedCount} user(s).`
+          : 'All users already have unique usernames.',
+      );
+      invalidateAll();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    } finally {
+      setBackfillingUsernames(false);
+    }
   };
 
   const handleApprove = async (uid: string) => {
@@ -416,6 +436,9 @@ export function SuperAdminDashboardPage() {
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {req.email} · {req.schoolName || req.schoolId} · {req.grade} · Submitted{' '}
                           {formatDateTime(req.submittedAt)}
+                          {req.status === 'approved' && req.reviewedByName
+                            ? ` · Approved by ${req.reviewedByName}`
+                            : ''}
                         </p>
                       </div>
                       {req.status === 'pending' && (
@@ -573,13 +596,21 @@ export function SuperAdminDashboardPage() {
               ))}
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <Input
                 placeholder="Search users by name, email, username, or department..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 className="sm:max-w-xs"
               />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={backfillingUsernames}
+                onClick={() => void handleBackfillUsernames()}
+              >
+                {backfillingUsernames ? 'Assigning Usernames...' : 'Assign Unique Usernames'}
+              </Button>
               {roleFilter === 'student' && (
                 <>
                   <Select
@@ -726,6 +757,7 @@ export function SuperAdminDashboardPage() {
                           {u.email} · {u.schoolName || u.schoolId || 'Platform'}
                           {u.department ? ` · ${u.department}` : ''}
                           {u.grade ? ` · ${u.grade}` : ''}
+                          {u.approvedByName ? ` · Approved by ${u.approvedByName}` : ''}
                         </p>
                         {u.role === 'super_admin' && (
                           <p className="text-[11px] text-primary mt-0.5">

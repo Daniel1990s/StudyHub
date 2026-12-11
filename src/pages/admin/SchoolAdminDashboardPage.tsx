@@ -196,6 +196,9 @@ export function SchoolAdminDashboardPage() {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {req.email} · {req.grade} · {formatDateTime(req.submittedAt)}
+                        {req.status === 'approved' && req.reviewedByName
+                          ? ` · Approved by ${req.reviewedByName}`
+                          : ''}
                       </p>
                     </div>
                     {req.status === 'pending' && (
@@ -262,8 +265,11 @@ export function SchoolAdminDashboardPage() {
                 <Card key={u.uid}>
                   <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold">{u.fullName}</span>
+                        {u.username && (
+                          <span className="text-xs text-muted-foreground">@{u.username}</span>
+                        )}
                         <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
                         {u.accountStatus === 'suspended' && (
                           <Badge variant="destructive">Suspended</Badge>
@@ -271,6 +277,7 @@ export function SchoolAdminDashboardPage() {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {u.grade} · {u.accountStatus}
+                        {u.approvedByName ? ` · Approved by ${u.approvedByName}` : ''}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">

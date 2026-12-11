@@ -95,6 +95,10 @@ export async function callUpdateUsername(uid: string, username: string) {
   return callApi<{ username: string }>('/api/auth-admin', { action: 'updateUsername', uid, username });
 }
 
+export async function callBackfillUniqueUsernames() {
+  return callApi<{ updatedCount: number }>('/api/auth-admin', { action: 'backfillUniqueUsernames' });
+}
+
 export async function callCreateSchool(data: {
   name: string;
   slug: string;
