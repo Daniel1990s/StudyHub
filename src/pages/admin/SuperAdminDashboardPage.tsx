@@ -63,7 +63,12 @@ export function SuperAdminDashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'overview';
   const [userSearch, setUserSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
+  const [roleFilter, setRoleFilter] = useState<
+    'all' | 'student' | 'school_admin' | 'department_admin' | 'project_leader' | 'super_admin' | 'suspended'
+  >('all');
+  const [studentSchoolFilter, setStudentSchoolFilter] = useState('');
+  const [studentDeptFilter, setStudentDeptFilter] = useState('');
+  const [studentBatchFilter, setStudentBatchFilter] = useState('');
   const [approvalFilter, setApprovalFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [schoolName, setSchoolName] = useState('');
   const [schoolSlug, setSchoolSlug] = useState('');
@@ -189,13 +194,50 @@ export function SuperAdminDashboardPage() {
       ]
     : [];
 
-  const filteredUsers = (usersQuery.data ?? []).filter((u) => {
+  const allUsers = usersQuery.data ?? [];
+  const userCategoryCounts = {
+    all: allUsers.length,
+    student: allUsers.filter((u) => u.role === 'student').length,
+    school_admin: allUsers.filter((u) => u.role === 'school_admin').length,
+    department_admin: allUsers.filter((u) => u.role === 'department_admin').length,
+    project_leader: allUsers.filter((u) => u.role === 'project_leader').length,
+    super_admin: allUsers.filter((u) => u.role === 'super_admin').length,
+    suspended: allUsers.filter((u) => u.accountStatus === 'suspended').length,
+  };
+
+  const filteredUsers = allUsers.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
     const matchesSearch =
-      !userSearch.trim() ||
-      u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
-      (u.email ?? '').toLowerCase().includes(userSearch.toLowerCase());
-    const matchesRole = roleFilter === 'all' || u.role === roleFilter;
-    return matchesSearch && matchesRole;
+      !q ||
+      u.fullName.toLowerCase().includes(q) ||
+      (u.email ?? '').toLowerCase().includes(q) ||
+      (u.username ?? '').toLowerCase().includes(q) ||
+      (u.schoolName ?? '').toLowerCase().includes(q) ||
+      (u.department ?? '').toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+
+    if (roleFilter === 'suspended') {
+      return u.accountStatus === 'suspended';
+    }
+    if (roleFilter !== 'all' && u.role !== roleFilter) {
+      return false;
+    }
+    if (roleFilter === 'student') {
+      if (studentSchoolFilter && u.schoolId !== studentSchoolFilter) return false;
+      if (
+        studentDeptFilter &&
+        (u.department ?? '').trim().toLowerCase() !== studentDeptFilter.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      if (
+        studentBatchFilter &&
+        (u.grade ?? '').trim().toLowerCase() !== studentBatchFilter.trim().toLowerCase()
+      ) {
+        return false;
+      }
+    }
+    return true;
   });
 
   return (
@@ -493,21 +535,84 @@ export function SuperAdminDashboardPage() {
           </TabsContent>
 
           <TabsContent value="users" className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(
+                [
+                  { id: 'all', label: 'All Users' },
+                  { id: 'student', label: 'Students' },
+                  { id: 'school_admin', label: 'University Admins' },
+                  { id: 'department_admin', label: 'Department Sub-Admins' },
+                  { id: 'project_leader', label: 'Project Leaders' },
+                  { id: 'super_admin', label: 'Super Admins' },
+                  { id: 'suspended', label: 'Suspended Users' },
+                ] as const
+              ).map((cat) => (
+                <Button
+                  key={cat.id}
+                  type="button"
+                  size="sm"
+                  variant={roleFilter === cat.id ? 'default' : 'outline'}
+                  className="whitespace-nowrap gap-1.5"
+                  onClick={() => setRoleFilter(cat.id)}
+                >
+                  <span>{cat.label}</span>
+                  <Badge
+                    variant={
+                      cat.id === 'suspended' && userCategoryCounts.suspended > 0
+                        ? 'destructive'
+                        : roleFilter === cat.id
+                          ? 'secondary'
+                          : 'outline'
+                    }
+                    className="text-[10px] px-1.5 py-0"
+                  >
+                    {userCategoryCounts[cat.id]}
+                  </Badge>
+                </Button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Input
-                placeholder="Search users by name or email..."
+                placeholder="Search users by name, email, username, or department..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 className="sm:max-w-xs"
               />
-              <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="sm:max-w-xs">
-                <option value="all">All roles</option>
-                <option value="student">Students</option>
-                <option value="project_leader">Project Leaders</option>
-                <option value="department_admin">Department Sub-Admins</option>
-                <option value="school_admin">University Admins</option>
-                <option value="super_admin">Super Admin</option>
-              </Select>
+              {roleFilter === 'student' && (
+                <>
+                  <Select
+                    value={studentSchoolFilter}
+                    onChange={(e) => setStudentSchoolFilter(e.target.value)}
+                    className="sm:max-w-[200px]"
+                  >
+                    <option value="">All Universities</option>
+                    {(schoolsQuery.data ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    value={studentDeptFilter}
+                    onChange={(e) => setStudentDeptFilter(e.target.value)}
+                    className="sm:max-w-[200px]"
+                  >
+                    <option value="">All Departments</option>
+                    {ETHIOPIAN_DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    placeholder="Filter year/batch..."
+                    value={studentBatchFilter}
+                    onChange={(e) => setStudentBatchFilter(e.target.value)}
+                    className="sm:max-w-[160px]"
+                  />
+                </>
+              )}
             </div>
 
             <Card>
@@ -618,7 +723,14 @@ export function SuperAdminDashboardPage() {
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {u.email} · {u.schoolName || u.schoolId || 'Platform'}
+                          {u.department ? ` · ${u.department}` : ''}
+                          {u.grade ? ` · ${u.grade}` : ''}
                         </p>
+                        {u.role === 'super_admin' && (
+                          <p className="text-[11px] text-primary mt-0.5">
+                            Permissions: Platform-wide administration, universities, settings, &amp; all roles
+                          </p>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
