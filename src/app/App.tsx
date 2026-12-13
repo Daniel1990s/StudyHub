@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { AuthProvider } from '@/app/providers/AuthProvider';
@@ -93,7 +95,26 @@ export function App() {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => syncSystemTheme();
     media.addEventListener('change', handler);
-    return () => media.removeEventListener('change', handler);
+
+    let backHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('backButton', ({ canGoBack }) => {
+        if (canGoBack) {
+          window.history.back();
+        } else {
+          void CapApp.exitApp();
+        }
+      }).then((handle) => {
+        backHandle = handle;
+      });
+    }
+
+    return () => {
+      media.removeEventListener('change', handler);
+      if (backHandle) {
+        void backHandle.remove();
+      }
+    };
   }, [syncSystemTheme]);
 
   return (

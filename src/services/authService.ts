@@ -17,7 +17,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { callApi } from '@/lib/api/client';
+import { callApi, resolveApiUrl } from '@/lib/api/client';
 import { requireAuth, requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
 import type { SecurityQuestionEntry, SecurityQuestionOption } from '@/constants/securityQuestions';
@@ -197,7 +197,7 @@ export async function syncEmailVerifiedFlag(user: User) {
 }
 
 async function callPublicRecoveryApi<TResponse>(body: Record<string, unknown>): Promise<TResponse> {
-  const res = await fetch('/api/account-recovery', {
+  const res = await fetch(resolveApiUrl('/api/account-recovery'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

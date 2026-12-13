@@ -1,5 +1,20 @@
+import { Capacitor } from '@capacitor/core';
 import { requireAuth } from '@/lib/firebase/config';
 import { calibrateServerClock } from '@/lib/utils/dates';
+
+const DEFAULT_NATIVE_API_BASE = 'https://studyhub-one-phi.vercel.app';
+
+export function resolveApiUrl(endpoint: string): string {
+  if (/^https?:\/\//i.test(endpoint)) return endpoint;
+  const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  if (configuredBase) {
+    return `${configuredBase}${endpoint}`;
+  }
+  if (Capacitor.isNativePlatform()) {
+    return `${DEFAULT_NATIVE_API_BASE}${endpoint}`;
+  }
+  return endpoint;
+}
 
 export async function callApi<TResponse = unknown>(
   endpoint: string,
@@ -11,7 +26,7 @@ export async function callApi<TResponse = unknown>(
   }
 
   const token = await user.getIdToken();
-  const res = await fetch(endpoint, {
+  const res = await fetch(resolveApiUrl(endpoint), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
