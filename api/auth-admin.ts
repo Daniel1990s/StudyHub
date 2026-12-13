@@ -315,6 +315,87 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ erasedCount });
     }
 
+    if (action === 'ensureRegistrationProfile') {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        throw new ApiError(401, 'Authentication is required.');
+      }
+      const token = header.slice('Bearer '.length).trim();
+      const decoded = await auth.verifyIdToken(token);
+      const authUser = await auth.getUser(decoded.uid);
+      const uid = decoded.uid;
+      const p = (payload.profile as Record<string, unknown> | undefined) ?? {};
+
+      const userRef = db.collection('users').doc(uid);
+      const reqRef = db.collection('registrationRequests').doc(uid);
+      const [userSnap, reqSnap] = await Promise.all([userRef.get(), reqRef.get()]);
+
+      const fullName = String(p.fullName ?? authUser.displayName ?? authUser.email?.split('@')[0] ?? 'Student').trim();
+      const email = String(p.email ?? authUser.email ?? '').trim();
+      const schoolId = String(p.schoolId ?? '').trim();
+      const schoolName = String(p.schoolName ?? '').trim();
+      const grade = String(p.grade ?? '').trim();
+      const department = String(p.department ?? '').trim();
+      const section = String(p.section ?? '').trim();
+      const bio = String(p.bio ?? '').trim();
+      const interests = Array.isArray(p.interests)
+        ? p.interests.filter((i): i is string => typeof i === 'string').slice(0, 20)
+        : [];
+
+      if (!userSnap.exists) {
+        const username = await generateUniqueUsername(db, fullName, uid);
+        await userRef.set({
+          uid,
+          fullName,
+          username,
+          email,
+          photoURL: '',
+          schoolId,
+          schoolName,
+          grade,
+          department,
+          section,
+          bio,
+          interests,
+          skills: [],
+          role: 'student',
+          accountStatus: 'pending',
+          emailVerified: Boolean(authUser.emailVerified),
+          messagingPrivacy: 'school',
+          profileVisibility: 'school',
+          showSchool: true,
+          onlineStatusPreference: true,
+          showActivity: true,
+          allowDiscovery: true,
+          blockedUserIds: [],
+          connectionIds: [],
+          badges: [],
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      if (!reqSnap.exists) {
+        await reqRef.set({
+          uid,
+          fullName,
+          email,
+          schoolId,
+          schoolName,
+          grade,
+          department,
+          section,
+          bio,
+          interests,
+          emailVerified: Boolean(authUser.emailVerified),
+          status: 'pending',
+          submittedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      return res.json({ ok: true });
+    }
+
     if (action === 'markEmailVerified') {
       const header = req.headers.authorization;
       if (!header || !header.startsWith('Bearer ')) {

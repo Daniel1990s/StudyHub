@@ -166,7 +166,24 @@ export async function registerStudent(payload: RegisterPayload) {
     submittedAt: serverTimestamp(),
   });
 
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch {
+    await callApi('/api/auth-admin', {
+      action: 'ensureRegistrationProfile',
+      profile: {
+        fullName: payload.fullName,
+        email: payload.email,
+        schoolId: payload.schoolId,
+        schoolName: payload.schoolName || '',
+        grade: payload.grade,
+        department: payload.department || '',
+        section: payload.section || '',
+        bio: payload.bio || '',
+        interests: payload.interests ?? [],
+      },
+    });
+  }
   await updateProfile(user, { displayName: payload.fullName }).catch(() => null);
   await verificationPromise;
 
