@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { Ban, Building2, Check, Flag, GraduationCap, Loader2, MapPin, MessageSquare, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -34,6 +33,7 @@ import {
 } from '@/services/communicationService';
 import { ROLE_LABELS } from '@/constants/roles';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import type { ChatRequest, UserProfile } from '@/types';
 
 const REPORT_REASONS = [
@@ -68,18 +68,33 @@ export function UserProfileViewPage() {
     };
   }, [myProfile?.uid]);
 
-  const userQuery = useQuery({
-    queryKey: ['user-profile', uid],
-    enabled: Boolean(uid),
-    queryFn: async () => {
-      const snap = await getDoc(doc(requireDb(), 'users', uid!));
-      if (!snap.exists()) return null;
-      const data = snap.data() as UserProfile;
-      return { ...data, uid: snap.id, email: undefined };
-    },
-  });
+  const now = useNow(30_000);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [userLoading, setUserLoading] = useState(true);
 
-  const user = userQuery.data;
+  useEffect(() => {
+    if (!uid) {
+      setUser(null);
+      setUserLoading(false);
+      return;
+    }
+    setUserLoading(true);
+    return onSnapshot(
+      doc(requireDb(), 'users', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setUser(null);
+        } else {
+          const data = snap.data() as UserProfile;
+          setUser({ ...data, uid: snap.id, email: undefined });
+        }
+        setUserLoading(false);
+      },
+      () => {
+        setUserLoading(false);
+      },
+    );
+  }, [uid]);
 
   const isBlockedByMe = Boolean(myProfile?.blockedUserIds?.includes(user?.uid ?? ''));
   const isBlockedEither = isBlockedByMe || Boolean(user?.blockedUserIds?.includes(myProfile?.uid ?? ''));
@@ -147,7 +162,7 @@ export function UserProfileViewPage() {
   return (
     <AppLayout>
       <div className="mx-auto max-w-3xl space-y-6">
-        {userQuery.isLoading ? (
+        {userLoading ? (
           <p className="text-sm text-muted-foreground">Loading student profile...</p>
         ) : !user ? (
           <EmptyState
@@ -164,7 +179,7 @@ export function UserProfileViewPage() {
                     src={user.photoURL}
                     name={user.fullName}
                     size="xl"
-                    online={user.onlineStatusPreference}
+                    online={isUserOnline(user, now)}
                   />
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">

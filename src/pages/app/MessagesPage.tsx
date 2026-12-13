@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   Archive,
@@ -60,7 +59,6 @@ import {
   createConversation,
   deleteChatMessageForSelf,
   editChatMessage,
-  fetchApprovedChatDirectory,
   markConversationRead,
   markConversationUnread,
   markMessagesAsSeen,
@@ -70,6 +68,7 @@ import {
   sendChatRequest,
   setConversationPreference,
   softDeleteChatMessage,
+  subscribeToApprovedChatDirectory,
   subscribeToConversationPreferences,
   subscribeToConversations,
   subscribeToIncomingChatRequests,
@@ -79,6 +78,7 @@ import {
 } from '@/services/communicationService';
 import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import type { ChatMessage, ChatRequest, Conversation, ConversationPreference, UserProfile } from '@/types';
 
 type DockPosition = 'left' | 'top' | 'right' | 'bottom';
@@ -168,19 +168,34 @@ export function MessagesPage() {
   const [groupMemberSearch, setGroupMemberSearch] = useState('');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
 
-  const directoryQuery = useQuery({
-    queryKey: ['chat-directory'],
-    queryFn: fetchApprovedChatDirectory,
-    enabled: Boolean(profile?.uid),
-  });
+  const now = useNow(30_000);
+  const [directoryUsers, setDirectoryUsers] = useState<UserProfile[]>([]);
+  const [directoryLoading, setDirectoryLoading] = useState(true);
+  const [directoryError, setDirectoryError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!profile?.uid) return;
+    setDirectoryLoading(true);
+    return subscribeToApprovedChatDirectory(
+      (items) => {
+        setDirectoryUsers(items);
+        setDirectoryLoading(false);
+        setDirectoryError(null);
+      },
+      (err) => {
+        setDirectoryError(err);
+        setDirectoryLoading(false);
+      },
+    );
+  }, [profile?.uid]);
 
   const usersMap = useMemo(() => {
     const map: Record<string, UserProfile> = {};
-    for (const u of directoryQuery.data ?? []) {
+    for (const u of directoryUsers) {
       map[u.uid] = u;
     }
     return map;
-  }, [directoryQuery.data]);
+  }, [directoryUsers]);
 
   const updateDock = (next: DockPosition) => {
     setDock(next);
@@ -408,7 +423,7 @@ export function MessagesPage() {
       displayName: contact?.fullName || c.title || 'Direct Conversation',
       photoURL: contact?.photoURL,
       otherUid,
-      online: contact?.onlineStatusPreference,
+      online: isUserOnline(contact, now),
     };
   };
 
@@ -460,7 +475,7 @@ export function MessagesPage() {
 
   const otherPeople = useMemo(() => {
     const q = chatSearch.trim().toLowerCase();
-    return (directoryQuery.data ?? []).filter((u) => {
+    return directoryUsers.filter((u) => {
       if (u.uid === profile?.uid) return false;
       if (!q) return true;
       return (
@@ -470,7 +485,7 @@ export function MessagesPage() {
         (u.department ?? '').toLowerCase().includes(q)
       );
     });
-  }, [directoryQuery.data, profile?.uid, chatSearch]);
+  }, [directoryUsers, profile?.uid, chatSearch]);
 
   const activeConv = conversations.find((c) => c.id === activeId);
   const activeMeta = activeConv ? resolveConversationMeta(activeConv) : null;
@@ -620,7 +635,7 @@ export function MessagesPage() {
                         onChange={(e) => setGroupMemberSearch(e.target.value)}
                       />
                       <div className="max-h-48 overflow-y-auto rounded-lg border border-border divide-y divide-border">
-                        {(directoryQuery.data ?? [])
+                        {directoryUsers
                           .filter(
                             (u) =>
                               u.uid !== profile?.uid &&
@@ -931,11 +946,11 @@ export function MessagesPage() {
           </div>
         ) : chatTab === 'people' ? (
           <div className="divide-y divide-border">
-            {directoryQuery.isLoading ? (
+            {directoryLoading ? (
               <p className="p-6 text-center text-xs text-muted-foreground">Loading students...</p>
-            ) : directoryQuery.isError ? (
+            ) : directoryError ? (
               <p className="p-6 text-center text-xs text-destructive">
-                {getFriendlyErrorMessage(directoryQuery.error)}
+                {getFriendlyErrorMessage(directoryError)}
               </p>
             ) : otherPeople.length === 0 ? (
               <p className="p-6 text-center text-xs text-muted-foreground">No users found.</p>
@@ -956,7 +971,7 @@ export function MessagesPage() {
                         src={person.photoURL}
                         name={person.fullName}
                         size="sm"
-                        online={person.onlineStatusPreference}
+                        online={isUserOnline(person, now)}
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate hover:underline">{person.fullName}</p>
@@ -1149,7 +1164,7 @@ export function MessagesPage() {
                         src={person.photoURL}
                         name={person.fullName}
                         size="sm"
-                        online={person.onlineStatusPreference}
+                        online={isUserOnline(person, now)}
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate hover:underline">{person.fullName}</p>

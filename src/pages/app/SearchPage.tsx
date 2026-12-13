@@ -16,6 +16,7 @@ import { useAuth } from '@/app/providers/AuthProvider';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ type SearchCategory = 'all' | 'students' | 'projects' | 'resources' | 'groups' |
 
 export function SearchPage() {
   const { profile, role } = useAuth();
+  const now = useNow(30_000);
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') ?? '';
   const initialCat = (searchParams.get('cat') as SearchCategory | null) ?? 'all';
@@ -258,7 +260,7 @@ export function SearchPage() {
                       to={`/app/users/${s.uid}`}
                       className="flex items-center gap-3 rounded-lg border border-border p-2.5 hover:bg-secondary/60 transition-colors"
                     >
-                      <Avatar src={s.photoURL} name={s.fullName} size="sm" online={s.onlineStatusPreference} />
+                      <Avatar src={s.photoURL} name={s.fullName} size="sm" online={isUserOnline(s, now)} />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-primary truncate">{s.fullName}</p>
                         <p className="text-xs text-muted-foreground truncate">

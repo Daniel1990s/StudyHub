@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from '@/lib/firebase/config';
 import type { AccountStatus, UserProfile, UserRole } from '@/types';
 
@@ -29,6 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [claims, setClaims] = useState<AuthClaims>({});
   const [loading, setLoading] = useState<boolean>(isFirebaseConfigured);
+  const lastPresenceWriteRef = useRef(0);
+
+  const updatePresence = useCallback(async (uid: string, online: boolean, force = false) => {
+    if (!db || !uid) return;
+    const now = Date.now();
+    if (online && !force && now - lastPresenceWriteRef.current < 15_000) return;
+    lastPresenceWriteRef.current = now;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        lastActiveAt: online ? serverTimestamp() : Timestamp.fromMillis(now - 5 * 60 * 1000),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Presence writes may fail if offline or user doc not created yet
+    }
+  }, []);
 
   const loadClaims = useCallback(async (user: User, forceRefresh = false) => {
     try {
@@ -101,8 +117,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (!auth) return;
+    if (firebaseUser?.uid) {
+      await updatePresence(firebaseUser.uid, false, true);
+    }
     await signOut(auth);
-  }, []);
+  }, [firebaseUser?.uid, updatePresence]);
+
+  useEffect(() => {
+    const uid = profile?.uid;
+    if (!isFirebaseConfigured || !db || !uid) return;
+
+    void updatePresence(uid, navigator.onLine !== false, true);
+
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void updatePresence(uid, true);
+      }
+    }, 45_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void updatePresence(uid, true);
+      }
+    };
+    const handleFocus = () => {
+      if (navigator.onLine !== false) {
+        void updatePresence(uid, true);
+      }
+    };
+    const handleOnline = () => {
+      void updatePresence(uid, true, true);
+    };
+    const handleOffline = () => {
+      void updatePresence(uid, false, true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pagehide', handleOffline);
+    window.addEventListener('beforeunload', handleOffline);
+
+    return () => {
+      window.clearInterval(heartbeatId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pagehide', handleOffline);
+      window.removeEventListener('beforeunload', handleOffline);
+    };
+  }, [profile?.uid, updatePresence]);
 
   const role: UserRole = claims.role ?? profile?.role ?? 'student';
   const accountStatus: AccountStatus | null = claims.accountStatus ?? profile?.accountStatus ?? null;

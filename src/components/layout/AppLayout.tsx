@@ -13,6 +13,7 @@ import { ThemeToggle } from '@/components/common/theme-toggle';
 import { Badge } from '@/components/ui/badge';
 import { ROLE_LABELS } from '@/constants/roles';
 import { cn } from '@/lib/utils/cn';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 
 export function AppLayout({
   children,
@@ -24,6 +25,8 @@ export function AppLayout({
   unreadMessages?: number;
 }) {
   const { profile, role, logout } = useAuth();
+  const now = useNow(30_000);
+  const myOnline = isUserOnline(profile, now);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => localStorage.getItem('studyhub_sidebar_pinned') === '1');
   const [sidebarHovered, setSidebarHovered] = useState(false);
@@ -385,7 +388,7 @@ export function AppLayout({
       <div className={cn('border-t border-border', expanded ? 'p-3' : 'p-2')}>
         {expanded ? (
           <div className="flex items-center gap-3 rounded-lg bg-secondary/50 p-2.5">
-            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={profile?.onlineStatusPreference} />
+            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={myOnline} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{profile?.fullName || 'Student'}</p>
               <Badge variant="outline" className="mt-0.5 text-[10px] px-1.5 py-0">
@@ -398,7 +401,7 @@ export function AppLayout({
           </div>
         ) : (
           <div className="flex justify-center">
-            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={profile?.onlineStatusPreference} />
+            <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" online={myOnline} />
           </div>
         )}
       </div>

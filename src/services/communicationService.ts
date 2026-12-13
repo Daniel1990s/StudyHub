@@ -255,6 +255,23 @@ export async function fetchApprovedChatDirectory(): Promise<UserProfile[]> {
   return snap.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined }));
 }
 
+export function subscribeToApprovedChatDirectory(
+  onData: (items: UserProfile[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const db = requireDb();
+  const q = query(collection(db, 'users'), where('accountStatus', '==', 'approved'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id, email: undefined })));
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
+}
+
 export function subscribeToIncomingChatRequests(uid: string, onData: (items: ChatRequest[]) => void): Unsubscribe {
   const db = requireDb();
   const q = query(collection(db, 'chatRequests'), where('toUid', '==', uid), limit(50));

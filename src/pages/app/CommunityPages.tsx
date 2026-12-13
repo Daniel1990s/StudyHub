@@ -17,6 +17,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/ui/empty-state';
 import { blockUser, subscribeToDiscoverableStudents } from '@/services/communityService';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import { fetchResources, fetchVisibleProjects } from '@/services/collaborationService';
 import { fetchAllSchools, fetchPlatformSettings } from '@/services/adminService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
@@ -234,6 +235,7 @@ export function MySchoolPage() {
 
 export function ExplorePage() {
   const { profile, role } = useAuth();
+  const now = useNow(30_000);
   const navigate = useNavigate();
   const [category, setCategory] = useState<'all' | 'students' | 'projects' | 'resources' | 'universities'>('all');
   const [search, setSearch] = useState('');
@@ -433,7 +435,7 @@ export function ExplorePage() {
                             src={student.photoURL}
                             name={student.fullName}
                             size="lg"
-                            online={student.onlineStatusPreference}
+                            online={isUserOnline(student, now)}
                           />
                           <div className="min-w-0 flex-1">
                             <h3 className="truncate font-semibold group-hover:text-primary group-hover:underline">

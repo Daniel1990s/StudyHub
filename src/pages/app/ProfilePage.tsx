@@ -18,11 +18,13 @@ import { updateMyProfile } from '@/services/communityService';
 import { fetchVisibleProjects } from '@/services/collaborationService';
 import { fetchCalendarEvents } from '@/services/productivityService';
 import { uploadFileToStorage } from '@/lib/storage/upload';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
 
 export function ProfilePage() {
   const { profile, role, refreshAuth } = useAuth();
+  const now = useNow(30_000);
   const projectsQuery = useQuery({
     queryKey: ['profile-projects-count', profile?.schoolId, profile?.uid, role],
     enabled: Boolean(profile?.uid),
@@ -221,7 +223,7 @@ export function ProfilePage() {
                 src={photoPreviewUrl || profile?.photoURL}
                 name={profile?.fullName}
                 size="xl"
-                online={profile?.onlineStatusPreference}
+                online={isUserOnline(profile, now)}
               />
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
