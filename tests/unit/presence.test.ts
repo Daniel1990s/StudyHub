@@ -37,6 +37,23 @@ describe('Real-time online presence', () => {
     ).toBe(false);
   });
 
+  it('allows super_admin to see true online status with bypassPreference even when onlineStatusPreference is false', () => {
+    expect(
+      isUserOnline(
+        { onlineStatusPreference: false, lastActiveAt: now - 5_000 },
+        now,
+        { bypassPreference: true },
+      ),
+    ).toBe(true);
+    expect(
+      isUserOnline(
+        { onlineStatusPreference: false, lastActiveAt: now - ONLINE_THRESHOLD_MS - 1_000 },
+        now,
+        { bypassPreference: true },
+      ),
+    ).toBe(false);
+  });
+
   it('supports Firestore Timestamp-like objects with toMillis()', () => {
     expect(
       isUserOnline(

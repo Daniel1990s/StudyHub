@@ -435,7 +435,7 @@ export function ExplorePage() {
                             src={student.photoURL}
                             name={student.fullName}
                             size="lg"
-                            online={isUserOnline(student, now)}
+                            online={isUserOnline(student, now, { bypassPreference: role === 'super_admin' })}
                           />
                           <div className="min-w-0 flex-1">
                             <h3 className="truncate font-semibold group-hover:text-primary group-hover:underline">

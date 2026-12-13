@@ -100,7 +100,7 @@ const CHAT_EMOJIS = [
 ];
 
 export function MessagesPage() {
-  const { profile, refreshAuth } = useAuth();
+  const { profile, role, refreshAuth } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -423,7 +423,7 @@ export function MessagesPage() {
       displayName: contact?.fullName || c.title || 'Direct Conversation',
       photoURL: contact?.photoURL,
       otherUid,
-      online: isUserOnline(contact, now),
+      online: isUserOnline(contact, now, { bypassPreference: role === 'super_admin' }),
     };
   };
 
@@ -971,7 +971,7 @@ export function MessagesPage() {
                         src={person.photoURL}
                         name={person.fullName}
                         size="sm"
-                        online={isUserOnline(person, now)}
+                        online={isUserOnline(person, now, { bypassPreference: role === 'super_admin' })}
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate hover:underline">{person.fullName}</p>
@@ -1164,7 +1164,7 @@ export function MessagesPage() {
                         src={person.photoURL}
                         name={person.fullName}
                         size="sm"
-                        online={isUserOnline(person, now)}
+                        online={isUserOnline(person, now, { bypassPreference: role === 'super_admin' })}
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate hover:underline">{person.fullName}</p>

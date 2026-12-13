@@ -26,8 +26,10 @@ export function toMillis(value: unknown): number | null {
 export function isUserOnline(
   user?: Pick<UserProfile, 'onlineStatusPreference' | 'lastActiveAt'> | null,
   nowMs = Date.now(),
+  options?: { bypassPreference?: boolean },
 ): boolean {
-  if (!user || user.onlineStatusPreference === false) return false;
+  if (!user) return false;
+  if (!options?.bypassPreference && user.onlineStatusPreference === false) return false;
   const lastActiveMs = toMillis(user.lastActiveAt);
   if (lastActiveMs === null) return false;
   return nowMs - lastActiveMs <= ONLINE_THRESHOLD_MS;

@@ -56,6 +56,7 @@ import {
 import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { formatDateTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
+import { isUserOnline, useNow } from '@/lib/utils/presence';
 import { ROLE_LABELS } from '@/constants/roles';
 import type { PlatformSettings } from '@/types';
 
@@ -83,6 +84,7 @@ export function SuperAdminDashboardPage() {
   const [subCreating, setSubCreating] = useState(false);
 
   const statsQuery = useQuery({ queryKey: ['admin-stats'], queryFn: () => fetchPlatformOverviewStats() });
+  const now = useNow(30_000);
   const requestsQuery = useQuery({
     queryKey: ['admin-requests'],
     queryFn: () => fetchRegistrationRequests(),
@@ -96,7 +98,7 @@ export function SuperAdminDashboardPage() {
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
-    const unsub = onSnapshot(
+    const unsubReqs = onSnapshot(
       collection(db, 'registrationRequests'),
       () => {
         void qc.invalidateQueries({ queryKey: ['admin-requests'] });
@@ -104,7 +106,17 @@ export function SuperAdminDashboardPage() {
       },
       () => null
     );
-    return () => unsub();
+    const unsubUsers = onSnapshot(
+      collection(db, 'users'),
+      () => {
+        void qc.invalidateQueries({ queryKey: ['admin-users'] });
+      },
+      () => null
+    );
+    return () => {
+      unsubReqs();
+      unsubUsers();
+    };
   }, [qc]);
 
   const pendingRequests = (requestsQuery.data ?? []).filter((r) => r.status === 'pending');
@@ -777,7 +789,9 @@ export function SuperAdminDashboardPage() {
               <EmptyState icon={Users} title="No matching users" description="Adjust your search or role filter." />
             ) : (
               <div className="grid gap-3">
-                {filteredUsers.map((u) => (
+                {filteredUsers.map((u) => {
+                  const userOnline = isUserOnline(u, now, { bypassPreference: true });
+                  return (
                   <Card key={u.uid}>
                     <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
                       <div>
@@ -787,6 +801,14 @@ export function SuperAdminDashboardPage() {
                           <Badge variant="outline">{ROLE_LABELS[u.role]}</Badge>
                           <Badge variant={u.accountStatus === 'approved' ? 'success' : u.accountStatus === 'suspended' ? 'destructive' : 'warning'}>
                             {u.accountStatus}
+                          </Badge>
+                          <Badge variant={userOnline ? 'success' : 'secondary'} className="gap-1">
+                            <span className={`h-1.5 w-1.5 rounded-full ${userOnline ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
+                            {userOnline
+                              ? u.onlineStatusPreference === false
+                                ? 'Online (hidden)'
+                                : 'Online'
+                              : 'Offline'}
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -928,7 +950,8 @@ export function SuperAdminDashboardPage() {
                       </div>
                     </CardContent>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
             )}
           </TabsContent>

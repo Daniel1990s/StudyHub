@@ -46,7 +46,7 @@ const REPORT_REASONS = [
 
 export function UserProfileViewPage() {
   const { uid } = useParams<{ uid: string }>();
-  const { profile: myProfile, refreshAuth } = useAuth();
+  const { profile: myProfile, role, refreshAuth } = useAuth();
   const navigate = useNavigate();
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<ChatRequest[]>([]);
@@ -179,7 +179,7 @@ export function UserProfileViewPage() {
                     src={user.photoURL}
                     name={user.fullName}
                     size="xl"
-                    online={isUserOnline(user, now)}
+                    online={isUserOnline(user, now, { bypassPreference: role === 'super_admin' })}
                   />
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">

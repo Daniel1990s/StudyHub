@@ -260,7 +260,7 @@ export function SearchPage() {
                       to={`/app/users/${s.uid}`}
                       className="flex items-center gap-3 rounded-lg border border-border p-2.5 hover:bg-secondary/60 transition-colors"
                     >
-                      <Avatar src={s.photoURL} name={s.fullName} size="sm" online={isUserOnline(s, now)} />
+                      <Avatar src={s.photoURL} name={s.fullName} size="sm" online={isUserOnline(s, now, { bypassPreference: role === 'super_admin' })} />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-primary truncate">{s.fullName}</p>
                         <p className="text-xs text-muted-foreground truncate">
