@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { collection, onSnapshot } from 'firebase/firestore';
@@ -119,23 +119,59 @@ export function SuperAdminDashboardPage() {
   };
 
   const [backfillingUsernames, setBackfillingUsernames] = useState(false);
+  const autoBackfilledRef = useRef(false);
 
-  const handleBackfillUsernames = async () => {
+  const handleBackfillUsernames = async (silent = false) => {
     setBackfillingUsernames(true);
     try {
       const result = await callBackfillUniqueUsernames();
-      toast.success(
-        result.updatedCount > 0
-          ? `Assigned unique usernames to ${result.updatedCount} user(s).`
-          : 'All users already have unique usernames.',
-      );
+      if (!silent || result.updatedCount > 0) {
+        toast.success(
+          result.updatedCount > 0
+            ? `Assigned unique usernames & approver info to ${result.updatedCount} user(s).`
+            : 'All users already have unique usernames.',
+        );
+      }
       invalidateAll();
     } catch (err) {
-      toast.error(getFriendlyErrorMessage(err));
+      if (!silent) {
+        toast.error(getFriendlyErrorMessage(err));
+      }
     } finally {
       setBackfillingUsernames(false);
     }
   };
+
+  useEffect(() => {
+    if (autoBackfilledRef.current) return;
+    const users = usersQuery.data;
+    const requests = requestsQuery.data;
+    if (!users || !requests) return;
+
+    const seenUsernames = new Set<string>();
+    const hasMissingOrDuplicateUsername = users.some((u) => {
+      const uname = (u.username ?? '').trim().toLowerCase();
+      if (uname.length < 2 || seenUsernames.has(uname)) return true;
+      seenUsernames.add(uname);
+      return false;
+    });
+
+    const reqByUid = new Map(requests.map((r) => [r.uid, r]));
+    const hasMissingApprover = users.some((u) => {
+      if (u.accountStatus !== 'approved' || u.approvedByName) return false;
+      const req = reqByUid.get(u.uid);
+      return Boolean(u.approvedBy || req?.reviewedBy);
+    });
+
+    const hasMissingReqReviewerName = requests.some(
+      (r) => Boolean(r.reviewedBy) && !r.reviewedByName,
+    );
+
+    if (hasMissingOrDuplicateUsername || hasMissingApprover || hasMissingReqReviewerName) {
+      autoBackfilledRef.current = true;
+      void handleBackfillUsernames(true);
+    }
+  }, [usersQuery.data, requestsQuery.data]);
 
   const handleApprove = async (uid: string) => {
     try {

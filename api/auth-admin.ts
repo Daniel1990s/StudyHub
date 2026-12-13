@@ -945,28 +945,86 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'backfillUniqueUsernames') {
       const caller = await requireSuperAdmin(req);
-      const usersSnap = await db.collection('users').limit(500).get();
+      const [usersSnap, reqSnap] = await Promise.all([
+        db.collection('users').get(),
+        db.collection('registrationRequests').get(),
+      ]);
+
+      const usersById = new Map<string, FirebaseFirestore.DocumentData>();
+      for (const d of usersSnap.docs) {
+        usersById.set(d.id, d.data());
+      }
+
+      const requestsByUid = new Map<string, FirebaseFirestore.DocumentData>();
+      for (const r of reqSnap.docs) {
+        requestsByUid.set(r.id, r.data());
+      }
+
       const used = new Set<string>();
-      const updates: Array<{ uid: string; username: string }> = [];
+      const userUpdates: Array<{ uid: string; data: Record<string, unknown> }> = [];
+      const reqUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
 
       for (const d of usersSnap.docs) {
         const data = d.data();
+        const patch: Record<string, unknown> = {};
         const existing = String(data.username ?? '').trim().toLowerCase();
+
         if (existing.length >= 2 && !used.has(existing)) {
           used.add(existing);
         } else {
           const next = await generateUniqueUsername(db, String(data.fullName ?? 'student'), d.id, used);
-          updates.push({ uid: d.id, username: next });
+          patch.username = next;
+        }
+
+        const reqDoc = requestsByUid.get(d.id);
+        if (data.accountStatus === 'approved' && !data.approvedByName) {
+          const reviewerUid = String(data.approvedBy || reqDoc?.reviewedBy || '').trim();
+          if (reviewerUid) {
+            const reviewerData = usersById.get(reviewerUid);
+            const reviewerName = String(
+              reviewerData?.fullName || reviewerData?.email || 'Admin'
+            ).trim();
+            patch.approvedBy = reviewerUid;
+            patch.approvedByName = reviewerName;
+            if (!data.approvedAt && reqDoc?.reviewedAt) {
+              patch.approvedAt = reqDoc.reviewedAt;
+            }
+          }
+        }
+
+        if (Object.keys(patch).length > 0) {
+          patch.updatedAt = FieldValue.serverTimestamp();
+          userUpdates.push({ uid: d.id, data: patch });
         }
       }
 
-      for (let i = 0; i < updates.length; i += 400) {
-        const batch = db.batch();
-        for (const item of updates.slice(i, i + 400)) {
-          batch.update(db.collection('users').doc(item.uid), {
-            username: item.username,
-            updatedAt: FieldValue.serverTimestamp(),
+      for (const r of reqSnap.docs) {
+        const rData = r.data();
+        const reviewerUid = String(rData.reviewedBy || '').trim();
+        if (reviewerUid && !rData.reviewedByName) {
+          const reviewerData = usersById.get(reviewerUid);
+          const reviewerName = String(
+            reviewerData?.fullName || reviewerData?.email || 'Admin'
+          ).trim();
+          reqUpdates.push({
+            id: r.id,
+            data: { reviewedByName: reviewerName },
           });
+        }
+      }
+
+      for (let i = 0; i < userUpdates.length; i += 400) {
+        const batch = db.batch();
+        for (const item of userUpdates.slice(i, i + 400)) {
+          batch.update(db.collection('users').doc(item.uid), item.data);
+        }
+        await batch.commit();
+      }
+
+      for (let i = 0; i < reqUpdates.length; i += 400) {
+        const batch = db.batch();
+        for (const item of reqUpdates.slice(i, i + 400)) {
+          batch.update(db.collection('registrationRequests').doc(item.id), item.data);
         }
         await batch.commit();
       }
@@ -977,10 +1035,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         targetType: 'users',
         targetId: 'all',
         scope: 'global',
-        metadata: { updatedCount: updates.length },
+        metadata: {
+          updatedCount: userUpdates.length,
+          updatedRequestsCount: reqUpdates.length,
+        },
       });
 
-      return res.json({ updatedCount: updates.length });
+      return res.json({ updatedCount: userUpdates.length });
     }
 
     throw new ApiError(400, 'Unknown action.');
