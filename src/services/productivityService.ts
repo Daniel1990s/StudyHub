@@ -295,6 +295,29 @@ export async function hasVotedInPoll(pollId: string, userId: string): Promise<bo
   return snap.exists();
 }
 
+export async function fetchMyPollVotes(
+  pollIds: string[],
+  userId: string,
+): Promise<Record<string, string[]>> {
+  const db = requireDb();
+  const entries = await Promise.all(
+    pollIds.map(async (pollId) => {
+      try {
+        const snap = await getDoc(doc(db, 'polls', pollId, 'votes', userId));
+        if (!snap.exists()) return [pollId, [] as string[]] as const;
+        const data = snap.data() as { selectedOptionIds?: unknown };
+        const selected = Array.isArray(data.selectedOptionIds)
+          ? data.selectedOptionIds.filter((x): x is string => typeof x === 'string')
+          : [];
+        return [pollId, selected] as const;
+      } catch {
+        return [pollId, [] as string[]] as const;
+      }
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
 export async function updatePoll(
   id: string,
   updates: { title: string; description?: string; closed?: boolean; options?: PollOption[] }

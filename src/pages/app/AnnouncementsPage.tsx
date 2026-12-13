@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BarChart3, Check, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -21,6 +21,7 @@ import {
   deleteAnnouncement,
   deletePoll,
   fetchAnnouncements,
+  fetchMyPollVotes,
   fetchPolls,
   updateAnnouncement,
   updatePoll,
@@ -54,6 +55,12 @@ export function AnnouncementsPage() {
   const pollsQuery = useQuery({
     queryKey: ['polls', profile?.schoolId],
     queryFn: () => fetchPolls(profile?.schoolId),
+  });
+  const pollIds = (pollsQuery.data ?? []).map((p) => p.id);
+  const myPollVotesQuery = useQuery({
+    queryKey: ['poll-votes', profile?.uid, pollIds.join(',')],
+    enabled: Boolean(profile?.uid) && pollIds.length > 0,
+    queryFn: () => fetchMyPollVotes(pollIds, profile!.uid),
   });
 
   const canManageAnnouncement = (a: Announcement) =>
@@ -422,29 +429,51 @@ export function AnnouncementsPage() {
                     {poll.options.map((opt) => {
                       const pct =
                         poll.totalVotes > 0 ? Math.round(((opt.votesCount ?? 0) / poll.totalVotes) * 100) : 0;
+                      const myVotes = myPollVotesQuery.data?.[poll.id] ?? [];
+                      const hasVoted = myVotes.length > 0;
+                      const isChosen = myVotes.includes(opt.id);
                       return (
                         <button
                           key={opt.id}
                           type="button"
+                          disabled={hasVoted || poll.closed}
                           onClick={() => {
                             if (!profile) return;
                             void voteInPoll(poll.id, profile.uid, [opt.id])
                               .then(() => {
                                 toast.success('Vote recorded!');
                                 void qc.invalidateQueries({ queryKey: ['polls'] });
+                                void qc.invalidateQueries({ queryKey: ['poll-votes'] });
+                                void qc.invalidateQueries({ queryKey: ['dashboard-polls'] });
+                                void qc.invalidateQueries({ queryKey: ['dashboard-poll-votes'] });
                               })
                               .catch((e) => toast.error(getFriendlyErrorMessage(e)));
                           }}
-                          className="w-full rounded-lg border border-border p-2.5 text-left hover:bg-secondary/50 transition-colors"
+                          className={`relative w-full overflow-hidden rounded-lg border p-2.5 text-left transition-colors ${
+                            isChosen
+                              ? 'border-primary'
+                              : 'border-border hover:bg-secondary/50'
+                          } ${hasVoted || poll.closed ? 'cursor-default' : ''}`}
                         >
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="font-medium">{opt.label}</span>
-                            <span className="text-xs text-muted-foreground">
+                          {pct > 0 && (
+                            <div
+                              className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-300 ${
+                                isChosen ? 'bg-primary/20' : 'bg-primary/10'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          )}
+                          <div className="relative z-10 flex items-center justify-between text-sm">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              {isChosen && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                              <span>{opt.label}</span>
+                            </span>
+                            <span className={`text-xs ${isChosen ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>
                               {opt.votesCount ?? 0} ({pct}%)
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-                            <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                          <div className="relative z-10 mt-1.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                            <div className="h-full bg-primary transition-all duration-300" style={{ width: `${pct}%` }} />
                           </div>
                         </button>
                       );

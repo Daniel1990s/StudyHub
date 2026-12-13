@@ -6,6 +6,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  Check,
   FolderKanban,
   Globe2,
   Megaphone,
@@ -21,7 +22,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PostFeedWidget } from '@/features/posts/PostFeedWidget';
-import { fetchAnnouncements, fetchCalendarEvents, fetchPolls, voteInPoll } from '@/services/productivityService';
+import { fetchAnnouncements, fetchCalendarEvents, fetchMyPollVotes, fetchPolls, voteInPoll } from '@/services/productivityService';
 import { fetchPlatformSettings } from '@/services/adminService';
 import { formatDateTime, toDate } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
@@ -78,6 +79,13 @@ export function DashboardPage() {
   const pollsQuery = useQuery({
     queryKey: ['dashboard-polls', profile?.schoolId],
     queryFn: () => fetchPolls(profile?.schoolId),
+  });
+
+  const visiblePollIds = (pollsQuery.data ?? []).slice(0, 2).map((p) => p.id);
+  const myPollVotesQuery = useQuery({
+    queryKey: ['dashboard-poll-votes', profile?.uid, visiblePollIds.join(',')],
+    enabled: Boolean(profile?.uid) && visiblePollIds.length > 0,
+    queryFn: () => fetchMyPollVotes(visiblePollIds, profile!.uid),
   });
 
   const eventsQuery = useQuery({
@@ -245,38 +253,64 @@ export function DashboardPage() {
                 {(pollsQuery.data ?? []).length === 0 ? (
                   <p className="text-xs text-muted-foreground">No active polls.</p>
                 ) : (
-                  (pollsQuery.data ?? []).slice(0, 2).map((poll) => (
+                  (pollsQuery.data ?? []).slice(0, 2).map((poll) => {
+                    const myVotes = myPollVotesQuery.data?.[poll.id] ?? [];
+                    const hasVoted = myVotes.length > 0;
+                    return (
                     <div key={poll.id} className="rounded-lg border border-border p-3 space-y-2">
                       <p className="text-xs font-semibold">{poll.title}</p>
                       <div className="space-y-1.5">
                         {poll.options.map((opt) => {
                           const pct =
                             poll.totalVotes > 0 ? Math.round(((opt.votesCount ?? 0) / poll.totalVotes) * 100) : 0;
+                          const isChosen = myVotes.includes(opt.id);
                           return (
                             <button
                               key={opt.id}
                               type="button"
+                              disabled={hasVoted || poll.closed}
                               onClick={() => {
                                 if (!profile) return;
                                 void voteInPoll(poll.id, profile.uid, [opt.id])
                                   .then(() => {
                                     toast.success('Vote recorded!');
                                     void qc.invalidateQueries({ queryKey: ['dashboard-polls'] });
+                                    void qc.invalidateQueries({ queryKey: ['dashboard-poll-votes'] });
+                                    void qc.invalidateQueries({ queryKey: ['polls'] });
+                                    void qc.invalidateQueries({ queryKey: ['poll-votes'] });
                                   })
                                   .catch((e) => toast.error(getFriendlyErrorMessage(e)));
                               }}
-                              className="w-full rounded border border-border px-2 py-1 text-left text-[11px] hover:bg-secondary/60"
+                              className={`relative w-full overflow-hidden rounded-md border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                                isChosen
+                                  ? 'border-primary font-medium'
+                                  : 'border-border hover:bg-secondary/60'
+                              } ${hasVoted || poll.closed ? 'cursor-default' : ''}`}
                             >
-                              <div className="flex justify-between">
-                                <span>{opt.label}</span>
-                                <span className="text-muted-foreground">{pct}%</span>
+                              {pct > 0 && (
+                                <div
+                                  className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-300 ${
+                                    isChosen ? 'bg-primary/25' : 'bg-primary/15'
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              )}
+                              <div className="relative z-10 flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 truncate">
+                                  {isChosen && <Check className="h-3 w-3 shrink-0 text-primary" />}
+                                  <span className="truncate">{opt.label}</span>
+                                </span>
+                                <span className={isChosen ? 'font-semibold text-primary' : 'text-muted-foreground'}>
+                                  {pct}%
+                                </span>
                               </div>
                             </button>
                           );
                         })}
                       </div>
                     </div>
-                  ))
+                  );
+                  })
                 )}
               </CardContent>
             </Card>
