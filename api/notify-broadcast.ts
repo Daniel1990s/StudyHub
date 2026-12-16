@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
-import { ApiError, getAdminServices, handleApiError, requireApprovedCaller } from './_lib/firebaseAdmin';
+import { ApiError, getAdminServices, handleApiError, requireApprovedCaller, sendPushToUsers } from './_lib/firebaseAdmin';
 
 const broadcastSchema = z.object({
   type: z.enum(['announcement', 'poll', 'meeting', 'resource', 'event', 'project', 'study_group']),
@@ -62,6 +62,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       await batch.commit();
     }
+
+    await sendPushToUsers(
+      recipients.map((u) => u.id),
+      {
+        title: data.title,
+        body: data.body,
+        data: {
+          type: `new_${data.type}`,
+          targetType: data.targetType,
+          targetId: data.targetId,
+        },
+      }
+    );
 
     return res.json({ notified: recipients.length });
   } catch (err) {

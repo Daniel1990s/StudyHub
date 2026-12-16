@@ -1,6 +1,7 @@
 import { cert, getApp, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 function initAdmin() {
@@ -134,6 +135,72 @@ export async function writeAuditLog(entry: {
   });
 }
 
+export async function sendPushToUsers(
+  recipientIds: string[],
+  payload: {
+    title: string;
+    body: string;
+    data?: Record<string, string>;
+  }
+) {
+  if (recipientIds.length === 0) return;
+  try {
+    const app = initAdmin();
+    const db = getFirestore(app);
+    const messaging = getMessaging(app);
+
+    const tokenEntries: Array<{ uid: string; docId: string; token: string }> = [];
+    for (let i = 0; i < recipientIds.length; i += 25) {
+      const chunk = recipientIds.slice(i, i + 25);
+      const snaps = await Promise.all(
+        chunk.map((uid) => db.collection('users').doc(uid).collection('pushTokens').get())
+      );
+      snaps.forEach((snap, idx) => {
+        const uid = chunk[idx];
+        snap.docs.forEach((d) => {
+          const token = String(d.data()?.token ?? '').trim();
+          if (token) tokenEntries.push({ uid, docId: d.id, token });
+        });
+      });
+    }
+
+    if (tokenEntries.length === 0) return;
+
+    for (let i = 0; i < tokenEntries.length; i += 500) {
+      const batchEntries = tokenEntries.slice(i, i + 500);
+      const response = await messaging.sendEachForMulticast({
+        tokens: batchEntries.map((e) => e.token),
+        notification: {
+          title: payload.title,
+          body: payload.body,
+        },
+        data: payload.data ?? {},
+      });
+
+      const invalidDeletions: Promise<unknown>[] = [];
+      response.responses.forEach((r, idx) => {
+        if (!r.success) {
+          const code = r.error?.code;
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            const entry = batchEntries[idx];
+            invalidDeletions.push(
+              db.collection('users').doc(entry.uid).collection('pushTokens').doc(entry.docId).delete()
+            );
+          }
+        }
+      });
+      if (invalidDeletions.length > 0) {
+        await Promise.allSettled(invalidDeletions);
+      }
+    }
+  } catch (err) {
+    console.warn('[StudyHub Push]', err);
+  }
+}
+
 export async function createSystemNotification(params: {
   recipientId: string;
   type: string;
@@ -147,6 +214,15 @@ export async function createSystemNotification(params: {
     ...params,
     read: false,
     createdAt: FieldValue.serverTimestamp(),
+  });
+  await sendPushToUsers([params.recipientId], {
+    title: params.title,
+    body: params.body,
+    data: {
+      type: params.type,
+      targetType: params.targetType ?? params.type,
+      targetId: params.targetId ?? '',
+    },
   });
 }
 

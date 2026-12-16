@@ -6,6 +6,7 @@ import {
   getAdminServices,
   handleApiError,
   requireApprovedCaller,
+  sendPushToUsers,
 } from './_lib/firebaseAdmin';
 
 const notifySchema = z.object({
@@ -23,7 +24,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const caller = await requireApprovedCaller(req);
-    const { conversationId } = notifySchema.parse(req.body ?? {});
+    const { conversationId, preview } = notifySchema.parse(req.body ?? {});
     const { db } = getAdminServices();
 
     const convRef = db.collection('conversations').doc(conversationId);
@@ -64,6 +65,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
         })
       );
+
+      const unmutedRecipients: string[] = [];
+      await Promise.all(
+        recipients.map(async (recipientId) => {
+          const prefSnap = await db.collection('conversationPreferences').doc(`${conversationId}_${recipientId}`).get();
+          if (!prefSnap.exists || prefSnap.data()?.isMuted !== true) {
+            unmutedRecipients.push(recipientId);
+          }
+        })
+      );
+      if (unmutedRecipients.length > 0) {
+        const senderSnap = await db.collection('users').doc(caller.uid).get();
+        const senderName = String(senderSnap.data()?.fullName || 'New Message');
+        await sendPushToUsers(unmutedRecipients, {
+          title: conv.type === 'group' ? String(conv.title || 'Group Message') : senderName,
+          body: preview ? preview : 'Sent you a message',
+          data: {
+            type: 'new_message',
+            targetType: 'message',
+            targetId: conversationId,
+          },
+        });
+      }
     }
 
     return res.json({ updated: recipients.length });
