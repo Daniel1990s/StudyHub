@@ -6,6 +6,7 @@ export const PREFERENCE_KEYS = [
   'studyhub-font-size',
   'studyhub-density',
   'studyhub-home-layout',
+  'studyhub_last_route',
   'studyhub_msg_dock',
   'studyhub_msg_min_v2',
   'studyhub_sidebar_pinned',
@@ -55,7 +56,7 @@ export async function hydratePreferencesFromNative(): Promise<void> {
 }
 
 export async function clearAccountLocalData(uid?: string): Promise<void> {
-  const userScopedKeys = ['studyhub_recent_searches'];
+  const userScopedKeys = ['studyhub_recent_searches', 'studyhub_last_route'];
   for (const key of userScopedKeys) {
     try {
       localStorage.removeItem(key);

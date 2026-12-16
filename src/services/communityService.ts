@@ -415,6 +415,24 @@ export async function updateMyProfile(uid: string, updates: Partial<UserProfile>
   });
 }
 
+export async function updateMyPreferences(uid: string, preferences: Record<string, unknown>) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await useOfflineSyncStore.getState().enqueue({
+      uid,
+      kind: 'api_call',
+      label: 'Update settings',
+      dedupeKey: `prefs:${Object.keys(preferences).sort().join(',')}`,
+      payload: {
+        endpoint: '/api/user-preferences',
+        body: preferences,
+      },
+    });
+    return { queued: true };
+  }
+  await callApi('/api/user-preferences', preferences);
+  return { queued: false };
+}
+
 export async function blockUser(myUid: string, targetUid: string) {
   const db = requireDb();
   await updateDoc(doc(db, 'users', myUid), {

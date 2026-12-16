@@ -160,6 +160,11 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   setDensity: (density) => {
     void setAppPreference('studyhub-density', density);
+    try {
+      document.documentElement.dataset.density = density;
+    } catch {
+      // ignore
+    }
     set({ density });
   },
   setHomeLayout: (homeLayout) => {
@@ -176,6 +181,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       'dashboard_first';
     try {
       document.documentElement.style.fontSize = fontSize === 'sm' ? '14px' : fontSize === 'lg' ? '18px' : '16px';
+      document.documentElement.dataset.density = density;
     } catch {
       // ignore
     }

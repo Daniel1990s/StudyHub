@@ -22,12 +22,13 @@ import {
 } from '@/constants/securityQuestions';
 import { getSecurityQuestionsStatus, saveSecurityQuestions } from '@/services/authService';
 import { fetchAllSchools } from '@/services/adminService';
-import { updateMyProfile, validateDiscoveryAcademicInfo } from '@/services/communityService';
+import { Capacitor } from '@capacitor/core';
+import { unblockUser, updateMyPreferences, validateDiscoveryAcademicInfo } from '@/services/communityService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import type { HomeLayoutPreference, MessagingPrivacy, ProfileVisibility } from '@/types';
 
 export function SettingsPage() {
-  const { profile, role, refreshAuth, logout } = useAuth();
+  const { profile, role, logout } = useAuth();
   const queryClient = useQueryClient();
   const {
     preference,
@@ -111,10 +112,13 @@ export function SettingsPage() {
       }
     }
     try {
-      await updateMyProfile(profile.uid, patch);
-      await refreshAuth();
+      const res = await updateMyPreferences(profile.uid, patch);
       void queryClient.invalidateQueries({ queryKey: ['global-search'] });
-      toast.success('Privacy preference updated.');
+      toast.success(
+        res.queued
+          ? 'Saved offline. Will sync automatically when reconnected.'
+          : 'Settings updated.'
+      );
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     }
@@ -134,7 +138,17 @@ export function SettingsPage() {
               <CardTitle>Appearance</CardTitle>
               <CardDescription>Choose from 15 themes, font size, and layout density.</CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={() => { resetToDefault(); toast.success('Appearance reset to default.'); }}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                resetToDefault();
+                if (profile?.uid) {
+                  void updateMyPreferences(profile.uid, { homeLayout: 'dashboard_first' }).catch(() => null);
+                }
+                toast.success('Appearance preferences reset to default.');
+              }}
+            >
               Reset to Default
             </Button>
           </CardHeader>
@@ -315,6 +329,39 @@ export function SettingsPage() {
               />
             </div>
 
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Message notifications</p>
+                <p className="text-xs text-muted-foreground">Receive alerts for private and group messages.</p>
+              </div>
+              <Switch
+                checked={profile?.messageNotifications !== false}
+                onCheckedChange={(v) => void updateSetting({ messageNotifications: v })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Meeting notifications</p>
+                <p className="text-xs text-muted-foreground">Receive invitations and reminders for LiveKit meetings.</p>
+              </div>
+              <Switch
+                checked={profile?.meetingNotifications !== false}
+                onCheckedChange={(v) => void updateSetting({ meetingNotifications: v })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Community &amp; academic notifications</p>
+                <p className="text-xs text-muted-foreground">Receive alerts for announcements, polls, projects, and calendar events.</p>
+              </div>
+              <Switch
+                checked={profile?.communityNotifications !== false}
+                onCheckedChange={(v) => void updateSetting({ communityNotifications: v })}
+              />
+            </div>
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-4">
                 <div>
@@ -491,11 +538,12 @@ export function SettingsPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() =>
-                            void updateSetting({
-                              blockedUserIds: (profile?.blockedUserIds ?? []).filter((id) => id !== blockedUid),
-                            })
-                          }
+                          onClick={() => {
+                            if (!profile) return;
+                            void unblockUser(profile.uid, blockedUid)
+                              .then(() => toast.success('User unblocked.'))
+                              .catch((err) => toast.error(getFriendlyErrorMessage(err)));
+                          }}
                         >
                           Unblock
                         </Button>
@@ -504,6 +552,28 @@ export function SettingsPage() {
                 </div>
               </>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Active Sessions</CardTitle>
+            <CardDescription>Current device session and authentication status.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 text-sm">
+              <p className="font-medium">
+                {Capacitor.isNativePlatform()
+                  ? `StudyHub Android App (${Capacitor.getPlatform()})`
+                  : 'Web Browser Session'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Signed in as {profile?.email || profile?.fullName} · Persistent session enabled
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void logout()}>
+              Sign Out This Device
+            </Button>
           </CardContent>
         </Card>
       </div>

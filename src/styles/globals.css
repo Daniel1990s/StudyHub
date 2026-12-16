@@ -380,3 +380,22 @@ body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+/* Layout Density */
+html[data-density='compact'] main {
+  padding: 0.75rem;
+}
+@media (min-width: 640px) {
+  html[data-density='compact'] main {
+    padding: 1rem;
+  }
+}
+html[data-density='compact'] .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 1rem;
+}
+html[data-density='compact'] .p-6 {
+  padding: 1rem;
+}
+html[data-density='compact'] .p-5 {
+  padding: 0.875rem;
+}

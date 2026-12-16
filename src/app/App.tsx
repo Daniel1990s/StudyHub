@@ -114,6 +114,42 @@ function RouteFallback() {
   );
 }
 
+function RootEntry() {
+  const { firebaseUser, emailVerified, accountStatus, profile, loading } = useAuth();
+  const storeLayout = useThemeStore((s) => s.homeLayout);
+  const isNative = Capacitor.isNativePlatform();
+
+  if (loading && isNative) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background p-6 space-y-4">
+        <img
+          src="/studyhub-logo.png"
+          alt="StudyHub"
+          className="h-16 w-16 rounded-2xl object-contain bg-white p-1.5 shadow-md"
+        />
+        <p className="text-sm text-muted-foreground">Restoring your StudyHub session...</p>
+      </div>
+    );
+  }
+
+  if (firebaseUser) {
+    if (!emailVerified) return <Navigate to="/verify-email" replace />;
+    if (accountStatus !== 'approved') return <Navigate to="/pending-approval" replace />;
+    let savedRoute: string | null = null;
+    try {
+      savedRoute = localStorage.getItem('studyhub_last_route');
+    } catch {
+      savedRoute = null;
+    }
+    const layout = profile?.homeLayout ?? storeLayout;
+    const defaultRoute = layout === 'chats_first' ? '/app/messages' : '/app';
+    const target = savedRoute && savedRoute.startsWith('/app') ? savedRoute : defaultRoute;
+    return <Navigate to={target} replace />;
+  }
+
+  return <LandingPage />;
+}
+
 export function App() {
   const syncSystemTheme = useThemeStore((s) => s.syncSystemTheme);
 
@@ -144,6 +180,10 @@ export function App() {
       void SplashScreen.hide().catch(() => null);
       void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => null);
       void CapApp.addListener('backButton', ({ canGoBack }) => {
+        if (document.body.dataset.drawerOpen === '1') {
+          window.dispatchEvent(new CustomEvent('studyhub-close-drawer'));
+          return;
+        }
         if (canGoBack) {
           window.history.back();
         } else {
@@ -172,7 +212,7 @@ export function App() {
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public Routes */}
-                <Route path="/" element={<LandingPage />} />
+                <Route path="/" element={<RootEntry />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/features" element={<FeaturesPage />} />
                 <Route path="/schools" element={<SchoolsInfoPage />} />

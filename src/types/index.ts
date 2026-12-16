@@ -78,6 +78,9 @@ export interface UserProfile {
   groupAddPrivacy?: MessagingPrivacy;
   notificationSounds?: boolean;
   notificationPreviews?: boolean;
+  messageNotifications?: boolean;
+  meetingNotifications?: boolean;
+  communityNotifications?: boolean;
   showActivity?: boolean;
   allowDiscovery?: boolean;
   blockedUserIds?: string[];

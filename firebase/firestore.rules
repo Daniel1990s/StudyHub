@@ -36,6 +36,9 @@ rules_version = '2';
 //   - groupAddPrivacy: string (optional, 'everyone' | 'school' | 'connections' | 'nobody')
 //   - notificationSounds: bool (optional)
 //   - notificationPreviews: bool (optional)
+//   - messageNotifications: bool (optional)
+//   - meetingNotifications: bool (optional)
+//   - communityNotifications: bool (optional)
 //   - blockedUserIds: list (optional, <= 200)
 //   - connectionIds: list (optional, <= 500)
 //   - badges: list (optional, immutable, <= 50)
@@ -301,6 +304,7 @@ service cloud.firestore {
         'onlineStatusPreference', 'showActivity', 'allowDiscovery',
         'lastSeenVisibility', 'readReceipts', 'groupAddPrivacy',
         'notificationSounds', 'notificationPreviews',
+        'messageNotifications', 'meetingNotifications', 'communityNotifications',
         'blockedUserIds', 'connectionIds', 'badges',
         'createdAt', 'updatedAt', 'lastActiveAt'
       ];
@@ -348,6 +352,9 @@ service cloud.firestore {
         (!('groupAddPrivacy' in request.resource.data) || request.resource.data.groupAddPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         isValidOptionalBool('notificationSounds') &&
         isValidOptionalBool('notificationPreviews') &&
+        isValidOptionalBool('messageNotifications') &&
+        isValidOptionalBool('meetingNotifications') &&
+        isValidOptionalBool('communityNotifications') &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp &&
         (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);
@@ -408,6 +415,9 @@ service cloud.firestore {
         (!('groupAddPrivacy' in request.resource.data) || request.resource.data.groupAddPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         isValidOptionalBool('notificationSounds') &&
         isValidOptionalBool('notificationPreviews') &&
+        isValidOptionalBool('messageNotifications') &&
+        isValidOptionalBool('meetingNotifications') &&
+        isValidOptionalBool('communityNotifications') &&
         (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp) &&
         request.resource.data.updatedAt is timestamp &&
         (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);

@@ -1,7 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
-import { BookOpen, Building2, FolderKanban, Globe2, Loader2, LogOut, Menu, Pin, PinOff, Search, Users, X } from 'lucide-react';
+import {
+  Bell,
+  BookOpen,
+  Building2,
+  Calendar,
+  ChevronDown,
+  Compass,
+  FolderKanban,
+  Globe2,
+  Home,
+  Loader2,
+  LogOut,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Pin,
+  PinOff,
+  Search,
+  Settings,
+  User,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -14,6 +37,7 @@ import { Badge } from '@/components/ui/badge';
 import { ROLE_LABELS } from '@/constants/roles';
 import { cn } from '@/lib/utils/cn';
 import { isUserOnline, useNow } from '@/lib/utils/presence';
+import { setAppPreference } from '@/lib/mobile/preferences';
 import { OfflineSyncBanner } from '@/components/mobile/OfflineSyncBanner';
 
 export function AppLayout({
@@ -29,6 +53,29 @@ export function AppLayout({
   const now = useNow(30_000);
   const myOnline = isUserOnline(profile, now);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    main: true,
+    academic: true,
+    personal: true,
+    admin: true,
+  });
+
+  useEffect(() => {
+    const onCloseDrawer = () => setSidebarOpen(false);
+    window.addEventListener('studyhub-close-drawer', onCloseDrawer);
+    return () => window.removeEventListener('studyhub-close-drawer', onCloseDrawer);
+  }, []);
+
+  useEffect(() => {
+    if (sidebarOpen) {
+      document.body.dataset.drawerOpen = '1';
+    } else {
+      delete document.body.dataset.drawerOpen;
+    }
+    return () => {
+      delete document.body.dataset.drawerOpen;
+    };
+  }, [sidebarOpen]);
   const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => localStorage.getItem('studyhub_sidebar_pinned') === '1');
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const sidebarHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,6 +95,13 @@ export function AppLayout({
   const prevPendingRef = useRef<number | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/app')) {
+      const fullPath = `${location.pathname}${location.search}`;
+      void setAppPreference('studyhub_last_route', fullPath);
+    }
+  }, [location.pathname, location.search]);
 
   const resolveNotifCategory = (type?: string, targetType?: string): string => {
     if (targetType === 'meeting' || type === 'meeting_invitation' || type === 'new_meeting') return 'meetings';
@@ -433,12 +487,175 @@ export function AppLayout({
         {renderNavContent(isDesktopExpanded)}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer (Telegram-inspired sectioned Android drawer; web sidebar above is unchanged) */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-card border-r border-border h-full">
-            {renderNavContent(true)}
+        <div className="fixed inset-0 z-50 lg:hidden flex animate-in fade-in duration-150">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-[1px]" onClick={() => setSidebarOpen(false)} />
+          <aside className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3.5 bg-secondary/30">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar src={profile?.photoURL} name={profile?.fullName} size="md" online={myOnline} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{profile?.fullName || 'Student'}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {profile?.username ? `@${profile.username} · ` : ''}
+                    {ROLE_LABELS[role]}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Close navigation"
+                onClick={() => setSidebarOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4" aria-label="Mobile drawer navigation">
+              {[
+                {
+                  id: 'main',
+                  label: 'MAIN',
+                  items: [
+                    { label: 'Home', to: '/app', icon: Home },
+                    { label: 'Chats', to: '/app/messages', icon: MessageSquare, badgeKey: 'messages' as NavBadgeKey },
+                    { label: 'Community', to: '/app/community', icon: Globe2 },
+                    { label: 'Meetings', to: '/app/meetings', icon: Video, badgeKey: 'meetings' as NavBadgeKey },
+                  ],
+                },
+                {
+                  id: 'academic',
+                  label: 'ACADEMIC',
+                  items: [
+                    { label: 'Explore', to: '/app/explore', icon: Compass },
+                    { label: 'My University', to: '/app/school', icon: Building2 },
+                    { label: 'Study Groups', to: '/app/groups', icon: Users, badgeKey: 'groups' as NavBadgeKey },
+                    { label: 'Projects', to: '/app/projects', icon: FolderKanban, badgeKey: 'projects' as NavBadgeKey },
+                    { label: 'Resources', to: '/app/resources', icon: BookOpen, badgeKey: 'resources' as NavBadgeKey },
+                    { label: 'Calendar', to: '/app/calendar', icon: Calendar, badgeKey: 'calendar' as NavBadgeKey },
+                    { label: 'Announcements', to: '/app/announcements', icon: Megaphone, badgeKey: 'announcements' as NavBadgeKey },
+                  ],
+                },
+                {
+                  id: 'personal',
+                  label: 'PERSONAL',
+                  items: [
+                    { label: 'Notifications', to: '/app/notifications', icon: Bell, badgeKey: 'notifications' as NavBadgeKey },
+                    { label: 'My Profile', to: '/app/profile', icon: User },
+                    { label: 'Settings', to: '/app/settings', icon: Settings },
+                  ],
+                },
+              ].map((section) => {
+                const isOpen = openSections[section.id] !== false;
+                return (
+                  <div key={section.id} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setOpenSections((prev) => ({ ...prev, [section.id]: !isOpen }))}
+                      className="flex w-full items-center justify-between px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                    >
+                      <span>{section.label}</span>
+                      <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-150', isOpen ? '' : '-rotate-90')} />
+                    </button>
+                    {isOpen && (
+                      <div className="space-y-0.5">
+                        {section.items.map((item) => {
+                          const Icon = item.icon;
+                          const badgeCount = getBadgeCount(item.badgeKey);
+                          return (
+                            <NavLink
+                              key={item.to}
+                              to={item.to}
+                              end={item.to === '/app'}
+                              onClick={() => setSidebarOpen(false)}
+                              className={({ isActive }) =>
+                                cn(
+                                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                                  isActive
+                                    ? 'bg-primary/15 text-primary'
+                                    : 'text-foreground/85 hover:bg-secondary active:bg-secondary/80'
+                                )
+                              }
+                            >
+                              <Icon className="h-4 w-4 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                              {badgeCount > 0 && renderBadge(item.badgeKey)}
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {visibleAdminItems.length > 0 && (
+                <div className="space-y-1 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setOpenSections((prev) => ({ ...prev, admin: prev.admin === false }))}
+                    className="flex w-full items-center justify-between px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                  >
+                    <span>ADMINISTRATION</span>
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform duration-150',
+                        openSections.admin !== false ? '' : '-rotate-90'
+                      )}
+                    />
+                  </button>
+                  {openSections.admin !== false && (
+                    <div className="space-y-0.5">
+                      {visibleAdminItems.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            onClick={() => setSidebarOpen(false)}
+                            className={({ isActive }) =>
+                              cn(
+                                'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                                isActive
+                                  ? 'bg-primary/15 text-primary'
+                                  : 'text-foreground/85 hover:bg-secondary'
+                              )
+                            }
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                            {pendingCount > 0 && (
+                              <span className="ml-auto inline-flex items-center rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-semibold text-destructive-foreground">
+                                {pendingCount}
+                              </span>
+                            )}
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </nav>
+
+            <div className="border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                ACCOUNT
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  void logout();
+                }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
