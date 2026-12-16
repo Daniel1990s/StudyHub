@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/queryClient';
 import { clearAccountLocalData } from '@/lib/mobile/preferences';
 import { useOfflineSyncStore } from '@/lib/mobile/offlineQueue';
 import { unregisterPushNotifications } from '@/lib/mobile/pushNotifications';
+import { useThemeStore } from '@/stores/themeStore';
 import type { AccountStatus, UserProfile, UserRole } from '@/types';
 
 interface AuthClaims {
@@ -93,7 +94,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         doc(db!, 'users', user.uid),
         (snapshot) => {
           if (snapshot.exists()) {
-            setProfile({ uid: snapshot.id, ...snapshot.data() } as UserProfile);
+            const nextProfile = { uid: snapshot.id, ...snapshot.data() } as UserProfile;
+            setProfile(nextProfile);
+            if (nextProfile.homeLayout) {
+              useThemeStore.getState().setHomeLayout(nextProfile.homeLayout);
+            }
           } else {
             setProfile(null);
           }

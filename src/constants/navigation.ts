@@ -76,9 +76,8 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
 ];
 
 export const MOBILE_BOTTOM_NAV: NavItem[] = [
-  { label: 'Home', to: '/app', icon: Home },
-  { label: 'Community', to: '/app/global', icon: Globe2 },
-  { label: 'Projects', to: '/app/projects', icon: FolderKanban, badgeKey: 'projects' },
-  { label: 'Messages', to: '/app/messages', icon: MessageSquare, badgeKey: 'messages' },
-  { label: 'Calendar', to: '/app/calendar', icon: Calendar, badgeKey: 'calendar' },
+  { label: 'Chats', to: '/app/messages', icon: MessageSquare, badgeKey: 'messages' },
+  { label: 'Community', to: '/app/community', icon: Globe2 },
+  { label: 'Meetings', to: '/app/meetings', icon: Video, badgeKey: 'meetings' },
+  { label: 'Profile', to: '/app/profile', icon: User },
 ];

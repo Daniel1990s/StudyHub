@@ -6,6 +6,8 @@ export type MessagingPrivacy = 'everyone' | 'school' | 'connections' | 'nobody';
 
 export type ProfileVisibility = 'public' | 'school' | 'private';
 
+export type HomeLayoutPreference = 'chats_first' | 'dashboard_first' | 'hybrid';
+
 export type VisibilityScope = 'global' | 'school' | 'project' | 'study_group';
 
 export type ProjectVisibility = 'private' | 'school' | 'global';
@@ -68,8 +70,14 @@ export interface UserProfile {
   emailVerified: boolean;
   messagingPrivacy: MessagingPrivacy;
   profileVisibility: ProfileVisibility;
+  homeLayout?: HomeLayoutPreference;
   showSchool?: boolean;
   onlineStatusPreference: boolean;
+  lastSeenVisibility?: boolean;
+  readReceipts?: boolean;
+  groupAddPrivacy?: MessagingPrivacy;
+  notificationSounds?: boolean;
+  notificationPreviews?: boolean;
   showActivity?: boolean;
   allowDiscovery?: boolean;
   blockedUserIds?: string[];
@@ -252,12 +260,21 @@ export interface Conversation {
   id: string;
   type: 'direct' | 'group';
   participantIds: string[];
+  adminIds?: string[];
   createdBy: string;
   title?: string;
   photoURL?: string;
   lastMessage?: string;
   lastMessageAt?: unknown;
   unreadCounts?: Record<string, number>;
+  typingUsers?: Record<string, unknown>;
+  pinnedMessage?: {
+    id: string;
+    text: string;
+    senderName?: string;
+    pinnedBy: string;
+  } | null;
+  disappearingSeconds?: number;
   createdAt: unknown;
 }
 
@@ -294,12 +311,18 @@ export interface ChatMessage {
   senderName?: string;
   text: string;
   attachments?: PostAttachment[];
-  messageType: 'text' | 'image' | 'file' | 'system';
+  messageType: 'text' | 'image' | 'file' | 'voice' | 'video' | 'system';
   replyTo?: ChatMessageReply;
+  forwardedFrom?: {
+    senderId: string;
+    senderName?: string;
+    conversationId?: string;
+  };
   reactions?: Record<string, string[]>;
   readBy?: string[];
   deletedFor?: string[];
   deletedForEveryone?: boolean;
+  expiresAt?: unknown;
   createdAt: unknown;
   updatedAt?: unknown;
   editedAt?: unknown;

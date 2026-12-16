@@ -26,10 +26,16 @@ rules_version = '2';
 //   - emailVerified: bool (required, immutable, false on client create)
 //   - messagingPrivacy: string (optional, 'everyone' | 'school' | 'connections' | 'nobody')
 //   - profileVisibility: string (optional, 'public' | 'school' | 'private')
+//   - homeLayout: string (optional, 'chats_first' | 'dashboard_first' | 'hybrid')
 //   - showSchool: bool (optional)
 //   - onlineStatusPreference: bool (optional)
 //   - showActivity: bool (optional)
 //   - allowDiscovery: bool (optional)
+//   - lastSeenVisibility: bool (optional)
+//   - readReceipts: bool (optional)
+//   - groupAddPrivacy: string (optional, 'everyone' | 'school' | 'connections' | 'nobody')
+//   - notificationSounds: bool (optional)
+//   - notificationPreviews: bool (optional)
 //   - blockedUserIds: list (optional, <= 200)
 //   - connectionIds: list (optional, <= 500)
 //   - badges: list (optional, immutable, <= 50)
@@ -291,8 +297,10 @@ service cloud.firestore {
         'interests', 'skills', 'location', 'socialLinks',
         'role', 'accountStatus', 'emailVerified',
         'approvedBy', 'approvedByName', 'approvedAt', 'suspendedReason', 'suspendedAt',
-        'messagingPrivacy', 'profileVisibility', 'showSchool',
+        'messagingPrivacy', 'profileVisibility', 'homeLayout', 'showSchool',
         'onlineStatusPreference', 'showActivity', 'allowDiscovery',
+        'lastSeenVisibility', 'readReceipts', 'groupAddPrivacy',
+        'notificationSounds', 'notificationPreviews',
         'blockedUserIds', 'connectionIds', 'badges',
         'createdAt', 'updatedAt', 'lastActiveAt'
       ];
@@ -330,10 +338,16 @@ service cloud.firestore {
         (!('suspendedAt' in request.resource.data) || request.resource.data.suspendedAt is timestamp) &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         (!('profileVisibility' in request.resource.data) || request.resource.data.profileVisibility in ['public', 'school', 'private']) &&
+        (!('homeLayout' in request.resource.data) || request.resource.data.homeLayout in ['chats_first', 'dashboard_first', 'hybrid']) &&
         isValidOptionalBool('showSchool') &&
         isValidOptionalBool('onlineStatusPreference') &&
         isValidOptionalBool('showActivity') &&
         isValidOptionalBool('allowDiscovery') &&
+        isValidOptionalBool('lastSeenVisibility') &&
+        isValidOptionalBool('readReceipts') &&
+        (!('groupAddPrivacy' in request.resource.data) || request.resource.data.groupAddPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
+        isValidOptionalBool('notificationSounds') &&
+        isValidOptionalBool('notificationPreviews') &&
         request.resource.data.createdAt is timestamp &&
         request.resource.data.updatedAt is timestamp &&
         (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);
@@ -384,10 +398,16 @@ service cloud.firestore {
         (!('suspendedAt' in request.resource.data) || request.resource.data.suspendedAt is timestamp) &&
         (!('messagingPrivacy' in request.resource.data) || request.resource.data.messagingPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
         (!('profileVisibility' in request.resource.data) || request.resource.data.profileVisibility in ['public', 'school', 'private']) &&
+        (!('homeLayout' in request.resource.data) || request.resource.data.homeLayout in ['chats_first', 'dashboard_first', 'hybrid']) &&
         isValidOptionalBool('showSchool') &&
         isValidOptionalBool('onlineStatusPreference') &&
         isValidOptionalBool('showActivity') &&
         isValidOptionalBool('allowDiscovery') &&
+        isValidOptionalBool('lastSeenVisibility') &&
+        isValidOptionalBool('readReceipts') &&
+        (!('groupAddPrivacy' in request.resource.data) || request.resource.data.groupAddPrivacy in ['everyone', 'school', 'connections', 'nobody']) &&
+        isValidOptionalBool('notificationSounds') &&
+        isValidOptionalBool('notificationPreviews') &&
         (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp) &&
         request.resource.data.updatedAt is timestamp &&
         (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);
@@ -653,7 +673,8 @@ service cloud.firestore {
     function isValidConversation() {
       return hasOnlyAllowedFields([
           'type', 'participantIds', 'createdBy', 'title', 'photoURL',
-          'lastMessage', 'lastMessageAt', 'unreadCounts', 'createdAt'
+          'lastMessage', 'lastMessageAt', 'unreadCounts', 'createdAt',
+          'adminIds', 'typingUsers', 'pinnedMessage', 'disappearingSeconds'
         ]) &&
         hasRequiredFields(['type', 'participantIds', 'createdBy', 'createdAt']) &&
         request.resource.data.type in ['direct', 'group'] &&
@@ -667,6 +688,10 @@ service cloud.firestore {
         isValidOptionalString('lastMessage', 0, 500) &&
         (!('lastMessageAt' in request.resource.data) || request.resource.data.lastMessageAt is timestamp) &&
         (!('unreadCounts' in request.resource.data) || request.resource.data.unreadCounts is map) &&
+        isValidOptionalList('adminIds', 50) &&
+        (!('typingUsers' in request.resource.data) || request.resource.data.typingUsers is map) &&
+        (!('pinnedMessage' in request.resource.data) || request.resource.data.pinnedMessage == null || request.resource.data.pinnedMessage is map) &&
+        (!('disappearingSeconds' in request.resource.data) || (request.resource.data.disappearingSeconds is int && request.resource.data.disappearingSeconds >= 0)) &&
         request.resource.data.createdAt is timestamp;
     }
 
@@ -674,7 +699,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
           'conversationId', 'senderId', 'senderName', 'text', 'attachments',
           'messageType', 'readBy', 'createdAt', 'editedAt', 'deletedAt',
-          'replyTo', 'reactions', 'deletedFor', 'deletedForEveryone', 'updatedAt'
+          'replyTo', 'reactions', 'deletedFor', 'deletedForEveryone', 'updatedAt',
+          'forwardedFrom', 'expiresAt'
         ]) &&
         hasRequiredFields(['senderId', 'text', 'messageType', 'createdAt']) &&
         isValidOptionalString('conversationId', 0, 64) &&
@@ -682,7 +708,7 @@ service cloud.firestore {
         isValidOptionalString('senderName', 0, 100) &&
         validStringLength('text', 0, 4000) &&
         isValidOptionalList('attachments', 5) &&
-        request.resource.data.messageType in ['text', 'image', 'file', 'system'] &&
+        request.resource.data.messageType in ['text', 'image', 'file', 'voice', 'video', 'system'] &&
         isValidOptionalList('readBy', 50) &&
         request.resource.data.createdAt is timestamp &&
         (!('editedAt' in request.resource.data) || request.resource.data.editedAt is timestamp) &&
@@ -691,7 +717,9 @@ service cloud.firestore {
         (!('reactions' in request.resource.data) || request.resource.data.reactions is map) &&
         isValidOptionalList('deletedFor', 50) &&
         (!('deletedForEveryone' in request.resource.data) || request.resource.data.deletedForEveryone is bool) &&
-        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp) &&
+        (!('forwardedFrom' in request.resource.data) || request.resource.data.forwardedFrom is map) &&
+        (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt is timestamp);
     }
 
     function isValidAnnouncement() {

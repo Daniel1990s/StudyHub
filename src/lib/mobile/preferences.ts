@@ -5,6 +5,7 @@ export const PREFERENCE_KEYS = [
   'studyhub-theme',
   'studyhub-font-size',
   'studyhub-density',
+  'studyhub-home-layout',
   'studyhub_msg_dock',
   'studyhub_msg_min_v2',
   'studyhub_sidebar_pinned',

@@ -24,12 +24,16 @@ import { Badge } from '@/components/ui/badge';
 import { PostFeedWidget } from '@/features/posts/PostFeedWidget';
 import { fetchAnnouncements, fetchCalendarEvents, fetchMyPollVotes, fetchPolls, voteInPoll } from '@/services/productivityService';
 import { fetchPlatformSettings } from '@/services/adminService';
+import { useThemeStore } from '@/stores/themeStore';
+import { RecentChatsWidget } from '@/components/mobile/RecentChatsWidget';
 import { formatDateTime, toDate } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 
 export function DashboardPage() {
   const { profile, role } = useAuth();
   const qc = useQueryClient();
+  const storeLayout = useThemeStore((s) => s.homeLayout);
+  const homeLayout = profile?.homeLayout ?? storeLayout;
 
   const settingsQuery = useQuery({
     queryKey: ['platform-settings'],
@@ -139,6 +143,14 @@ export function DashboardPage() {
             </Button>
           </div>
         </div>
+
+        {homeLayout === 'chats_first' && (
+          <RecentChatsWidget limitCount={12} showContacts title="Chats First — Recent Conversations" />
+        )}
+
+        {homeLayout === 'hybrid' && (
+          <RecentChatsWidget limitCount={5} showContacts title="Recent Chats" />
+        )}
 
         {soonEvent && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm">

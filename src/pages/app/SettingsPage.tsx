@@ -24,12 +24,22 @@ import { getSecurityQuestionsStatus, saveSecurityQuestions } from '@/services/au
 import { fetchAllSchools } from '@/services/adminService';
 import { updateMyProfile, validateDiscoveryAcademicInfo } from '@/services/communityService';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import type { MessagingPrivacy, ProfileVisibility } from '@/types';
+import type { HomeLayoutPreference, MessagingPrivacy, ProfileVisibility } from '@/types';
 
 export function SettingsPage() {
   const { profile, role, refreshAuth, logout } = useAuth();
   const queryClient = useQueryClient();
-  const { preference, setPreference, fontSize, setFontSize, density, setDensity, resetToDefault } = useThemeStore();
+  const {
+    preference,
+    setPreference,
+    fontSize,
+    setFontSize,
+    density,
+    setDensity,
+    homeLayout,
+    setHomeLayout,
+    resetToDefault,
+  } = useThemeStore();
   const [blockedSearch, setBlockedSearch] = useState('');
   const [secEditing, setSecEditing] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -169,6 +179,23 @@ export function SettingsPage() {
                 <option value="compact">Compact</option>
               </Select>
             </div>
+            <div className="space-y-1.5 sm:col-span-3">
+              <Label htmlFor="homeLayoutPref">Home Screen Layout</Label>
+              <Select
+                id="homeLayoutPref"
+                value={profile?.homeLayout ?? homeLayout}
+                onChange={(e) => {
+                  const next = e.target.value as HomeLayoutPreference;
+                  setHomeLayout(next);
+                  void updateSetting({ homeLayout: next });
+                }}
+                className="max-w-sm"
+              >
+                <option value="chats_first">Chats First (Telegram-style recent chats &amp; unread)</option>
+                <option value="dashboard_first">Dashboard First (Academic overview &amp; meetings)</option>
+                <option value="hybrid">Hybrid Home (Recent chats + academic updates)</option>
+              </Select>
+            </div>
           </CardContent>
         </Card>
 
@@ -226,6 +253,65 @@ export function SettingsPage() {
               <Switch
                 checked={Boolean(profile?.onlineStatusPreference)}
                 onCheckedChange={(v) => void updateSetting({ onlineStatusPreference: v })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Show last seen</p>
+                <p className="text-xs text-muted-foreground">Display your last active timestamp to peers.</p>
+              </div>
+              <Switch
+                checked={profile?.lastSeenVisibility !== false}
+                onCheckedChange={(v) => void updateSetting({ lastSeenVisibility: v })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Read receipts</p>
+                <p className="text-xs text-muted-foreground">Let others see when you have read their messages.</p>
+              </div>
+              <Switch
+                checked={profile?.readReceipts !== false}
+                onCheckedChange={(v) => void updateSetting({ readReceipts: v })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="groupAddPriv">Who can add me to groups</Label>
+              <Select
+                id="groupAddPriv"
+                value={profile?.groupAddPrivacy ?? 'school'}
+                onChange={(e) => void updateSetting({ groupAddPrivacy: e.target.value as MessagingPrivacy })}
+                className="max-w-xs"
+              >
+                <option value="everyone">Everyone on StudyHub</option>
+                <option value="school">Students from my university</option>
+                <option value="connections">My accepted connections</option>
+                <option value="nobody">Nobody</option>
+              </Select>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Notification sounds</p>
+                <p className="text-xs text-muted-foreground">Play sound alerts for incoming messages and meetings.</p>
+              </div>
+              <Switch
+                checked={profile?.notificationSounds !== false}
+                onCheckedChange={(v) => void updateSetting({ notificationSounds: v })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Notification message previews</p>
+                <p className="text-xs text-muted-foreground">Show message text inside push notifications (off hides private content).</p>
+              </div>
+              <Switch
+                checked={profile?.notificationPreviews !== false}
+                onCheckedChange={(v) => void updateSetting({ notificationPreviews: v })}
               />
             </div>
 

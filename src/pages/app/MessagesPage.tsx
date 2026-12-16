@@ -9,15 +9,18 @@ import {
   BellOff,
   Check,
   CheckCheck,
+  Clock,
   Copy,
   Edit2,
   Flag,
+  Forward,
   GraduationCap,
   GripVertical,
   Loader2,
   MailWarning,
   Maximize2,
   MessageSquare,
+  Mic,
   Minimize2,
   MoreVertical,
   PanelBottom,
@@ -33,6 +36,7 @@ import {
   Send,
   Smile,
   SmilePlus,
+  Square,
   Trash2,
   UserMinus,
   UserPlus,
@@ -62,11 +66,14 @@ import {
   markConversationRead,
   markConversationUnread,
   markMessagesAsSeen,
+  pinChatMessage,
   removeChatConnection,
   respondToChatRequest,
   sendChatMessage,
   sendChatRequest,
   setConversationPreference,
+  setDisappearingMessages,
+  setTypingStatus,
   softDeleteChatMessage,
   subscribeToApprovedChatDirectory,
   subscribeToConversationPreferences,
@@ -78,7 +85,7 @@ import {
 } from '@/services/communicationService';
 import { formatRelativeTime } from '@/lib/utils/dates';
 import { getFriendlyErrorMessage } from '@/lib/utils/errors';
-import { isUserOnline, useNow } from '@/lib/utils/presence';
+import { isUserOnline, toMillis, useNow } from '@/lib/utils/presence';
 import type { ChatMessage, ChatRequest, Conversation, ConversationPreference, UserProfile } from '@/types';
 
 type DockPosition = 'left' | 'top' | 'right' | 'bottom';
@@ -132,6 +139,11 @@ export function MessagesPage() {
   const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
   const [reportDescription, setReportDescription] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [forwardTargetMsg, setForwardTargetMsg] = useState<ChatMessage | null>(null);
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [chatTab, setChatTab] = useState<ChatFilterTab>(() => {
@@ -335,13 +347,14 @@ export function MessagesPage() {
 
   useEffect(() => {
     if (!activeId || !profile?.uid || messages.length === 0) return;
+    if (profile.readReceipts === false) return;
     const unseenIds = messages
       .filter((m) => m.senderId !== profile.uid && !(m.readBy ?? []).includes(profile.uid))
       .map((m) => m.id);
     if (unseenIds.length > 0) {
       void markMessagesAsSeen(activeId, profile.uid, unseenIds).catch(() => null);
     }
-  }, [activeId, messages, profile?.uid]);
+  }, [activeId, messages, profile?.uid, profile?.readReceipts]);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -363,26 +376,71 @@ export function MessagesPage() {
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !activeId || (!text.trim() && !file)) return;
+    const draftText = text.trim();
+    const draftFile = file;
+    const draftReply = replyingTo;
+    setText('');
+    setFile(null);
+    setReplyingTo(null);
+    void setTypingStatus(activeId, profile.uid, false);
     try {
       await sendChatMessage({
         conversationId: activeId,
         sender: profile,
-        text: text.trim(),
-        file,
-        replyTo: replyingTo
+        text: draftText,
+        file: draftFile,
+        disappearingSeconds: activeConv?.disappearingSeconds,
+        replyTo: draftReply
           ? {
-              id: replyingTo.id,
-              senderId: replyingTo.senderId,
-              senderName: replyingTo.senderName,
-              text: replyingTo.text,
+              id: draftReply.id,
+              senderId: draftReply.senderId,
+              senderName: draftReply.senderName,
+              text: draftReply.text,
             }
           : null,
       });
-      setText('');
-      setFile(null);
-      setReplyingTo(null);
     } catch (err) {
+      setText(draftText);
+      setFile(draftFile);
+      setReplyingTo(draftReply);
       toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  const handleToggleRecording = async () => {
+    if (!profile || !activeId) return;
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+        const voiceFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: blob.type || 'audio/webm' });
+        void sendChatMessage({
+          conversationId: activeId,
+          sender: profile,
+          text: '',
+          file: voiceFile,
+          disappearingSeconds: activeConv?.disappearingSeconds,
+        })
+          .then(() => toast.success('Voice message sent.'))
+          .catch((err) => toast.error(getFriendlyErrorMessage(err)));
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      toast.error('Microphone permission is required to record voice messages.');
     }
   };
 
@@ -1252,13 +1310,24 @@ export function MessagesPage() {
     const q = threadSearchQuery.trim().toLowerCase();
     return messages.filter((m) => {
       if (profile?.uid && m.deletedFor?.includes(profile.uid)) return false;
+      const expMs = toMillis(m.expiresAt);
+      if (expMs !== null && expMs <= now) return false;
       if (!q) return true;
       return (
         (m.text ?? '').toLowerCase().includes(q) ||
         (m.senderName ?? '').toLowerCase().includes(q)
       );
     });
-  }, [messages, profile?.uid, threadSearchQuery]);
+  }, [messages, profile?.uid, threadSearchQuery, now]);
+
+  const isOtherTyping = useMemo(() => {
+    if (!activeConv?.typingUsers || !profile?.uid) return false;
+    return Object.entries(activeConv.typingUsers).some(([uid, ts]) => {
+      if (uid === profile.uid || !ts) return false;
+      const ms = toMillis(ts);
+      return ms !== null && now - ms <= 6_000;
+    });
+  }, [activeConv?.typingUsers, profile?.uid, now]);
 
   const threadPanel = (
     <div className="flex flex-1 min-w-0 min-h-0 flex-col rounded-xl border border-border bg-card overflow-hidden">
@@ -1283,7 +1352,12 @@ export function MessagesPage() {
                     {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    {activeMeta.online ? 'Online' : 'Offline'} · Click to view profile
+                    {isOtherTyping
+                      ? 'Typing...'
+                      : activeMeta.online
+                        ? 'Online'
+                        : 'Offline'}{' '}
+                    · Click to view profile
                   </p>
                 </div>
               </Link>
@@ -1423,6 +1497,32 @@ export function MessagesPage() {
                       type="button"
                       onClick={() => {
                         setHeaderMenuOpen(false);
+                        const current = activeConv.disappearingSeconds ?? 0;
+                        const next = current === 0 ? 86_400 : current === 86_400 ? 604_800 : 0;
+                        void setDisappearingMessages(activeConv.id, next)
+                          .then(() =>
+                            toast.success(
+                              next === 0
+                                ? 'Disappearing messages turned off.'
+                                : `Disappearing messages set to ${next === 86_400 ? '24 hours' : '7 days'}.`
+                            )
+                          )
+                          .catch((e) => toast.error(getFriendlyErrorMessage(e)));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-secondary transition-colors"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      Disappearing:{' '}
+                      {activeConv.disappearingSeconds === 86_400
+                        ? '24h'
+                        : activeConv.disappearingSeconds === 604_800
+                          ? '7d'
+                          : 'Off'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
                         setDeleteConvConfirmOpen(true);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
@@ -1507,6 +1607,28 @@ export function MessagesPage() {
             </div>
           )}
 
+          {activeConv.pinnedMessage && (
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-primary/10 px-4 py-1.5 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span className="truncate">
+                  <strong className="text-primary">{activeConv.pinnedMessage.senderName || 'Pinned'}:</strong>{' '}
+                  {activeConv.pinnedMessage.text}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-6 w-6 shrink-0"
+                aria-label="Unpin message"
+                onClick={() => void pinChatMessage(activeConv.id, null).catch(() => null)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          )}
+
           <div
             ref={messagesContainerRef}
             onScroll={() => {
@@ -1549,6 +1671,12 @@ export function MessagesPage() {
                         >
                           {m.senderName}
                         </Link>
+                      )}
+                      {m.forwardedFrom && !isDeletedAll && (
+                        <div className="mb-1 flex items-center gap-1 text-[10px] opacity-80">
+                          <Forward className="h-3 w-3" />
+                          <span>Forwarded from {m.forwardedFrom.senderName || 'another chat'}</span>
+                        </div>
                       )}
                       {m.replyTo && !isDeletedAll && (
                         <div
@@ -1609,17 +1737,27 @@ export function MessagesPage() {
                         <p className="whitespace-pre-wrap break-words">{m.text}</p>
                       )}
                       {!isDeletedAll &&
-                        m.attachments?.map((a) => (
-                          <a
-                            key={a.url}
-                            href={a.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1.5 block text-xs underline"
-                          >
-                            {a.name}
-                          </a>
-                        ))}
+                        m.attachments?.map((a) =>
+                          a.contentType.startsWith('audio/') ? (
+                            <audio key={a.url} controls src={a.url} className="mt-1.5 max-w-[240px]" />
+                          ) : a.contentType.startsWith('video/') ? (
+                            <video key={a.url} controls src={a.url} className="mt-1.5 max-h-56 rounded-lg" />
+                          ) : a.contentType.startsWith('image/') ? (
+                            <a key={a.url} href={a.url} target="_blank" rel="noreferrer" className="mt-1.5 block">
+                              <img src={a.url} alt={a.name} className="max-h-56 rounded-lg object-cover" />
+                            </a>
+                          ) : (
+                            <a
+                              key={a.url}
+                              href={a.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-1.5 block text-xs underline"
+                            >
+                              {a.name}
+                            </a>
+                          )
+                        )}
                     </div>
 
                     {reactionEntries.length > 0 && (
@@ -1695,6 +1833,34 @@ export function MessagesPage() {
                             className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
                           >
                             <Reply className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Forward message"
+                            title="Forward"
+                            onClick={() => setForwardTargetMsg(m)}
+                            className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                          >
+                            <Forward className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Pin message"
+                            title="Pin"
+                            onClick={() => {
+                              if (!profile) return;
+                              void pinChatMessage(activeConv.id, {
+                                id: m.id,
+                                text: m.text || m.attachments?.[0]?.name || 'Attachment',
+                                senderName: m.senderName,
+                                pinnedBy: profile.uid,
+                              })
+                                .then(() => toast.success('Message pinned.'))
+                                .catch((err) => toast.error(getFriendlyErrorMessage(err)));
+                            }}
+                            className="rounded p-0.5 hover:bg-secondary hover:text-foreground"
+                          >
+                            <Pin className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
@@ -1842,12 +2008,37 @@ export function MessagesPage() {
                 </label>
                 <Input
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={file ? `Attached: ${file.name}` : 'Write a message...'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setText(val);
+                    if (profile?.uid && activeId) {
+                      void setTypingStatus(activeId, profile.uid, val.trim().length > 0);
+                      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+                      if (val.trim().length > 0) {
+                        typingTimerRef.current = setTimeout(() => {
+                          void setTypingStatus(activeId, profile.uid, false);
+                        }, 4000);
+                      }
+                    }
+                  }}
+                  placeholder={recording ? 'Recording voice message...' : file ? `Attached: ${file.name}` : 'Write a message...'}
                 />
-                <Button type="submit" size="icon" aria-label="Send message">
-                  <Send className="h-4 w-4" />
-                </Button>
+                {!text.trim() && !file ? (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={recording ? 'destructive' : 'outline'}
+                    aria-label={recording ? 'Stop recording' : 'Record voice message'}
+                    title={recording ? 'Stop & send voice message' : 'Record voice message'}
+                    onClick={() => void handleToggleRecording()}
+                  >
+                    {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </Button>
+                ) : (
+                  <Button type="submit" size="icon" aria-label="Send message">
+                    <Send className="h-4 w-4" />
+                  </Button>
+                )}
               </form>
             </div>
           )}
@@ -2160,6 +2351,48 @@ export function MessagesPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(forwardTargetMsg)} onOpenChange={(open) => !open && setForwardTargetMsg(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Forward Message</DialogTitle>
+            <DialogDescription>Select a conversation to forward this message to.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-64 overflow-y-auto divide-y divide-border rounded-lg border border-border">
+            {deduplicatedConversations.map((c) => {
+              const meta = resolveConversationMeta(c);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    if (!profile || !forwardTargetMsg) return;
+                    void sendChatMessage({
+                      conversationId: c.id,
+                      sender: profile,
+                      text: forwardTargetMsg.text || 'Forwarded message',
+                      forwardedFrom: {
+                        senderId: forwardTargetMsg.senderId,
+                        senderName: forwardTargetMsg.senderName ?? 'User',
+                        conversationId: forwardTargetMsg.conversationId,
+                      },
+                    })
+                      .then(() => {
+                        toast.success(`Forwarded to ${meta.displayName}.`);
+                        setForwardTargetMsg(null);
+                      })
+                      .catch((err) => toast.error(getFriendlyErrorMessage(err)));
+                  }}
+                  className="flex w-full items-center gap-3 p-3 text-left hover:bg-secondary/60 transition-colors"
+                >
+                  <Avatar src={meta.photoURL} name={meta.displayName} size="sm" online={meta.online} />
+                  <span className="text-sm font-medium truncate">{meta.displayName}</span>
+                </button>
+              );
+            })}
+          </div>
         </DialogContent>
       </Dialog>
     </AppLayout>

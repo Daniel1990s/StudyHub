@@ -39,6 +39,7 @@ const PendingApprovalPage = lazy(() =>
 );
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const CommunityHubPage = lazy(() => import('@/pages/app/CommunityHubPage').then((m) => ({ default: m.CommunityHubPage })));
 const ExplorePage = lazy(() => import('@/pages/app/CommunityPages').then((m) => ({ default: m.ExplorePage })));
 const GlobalCommunityPage = lazy(() =>
   import('@/pages/app/CommunityPages').then((m) => ({ default: m.GlobalCommunityPage }))
@@ -188,6 +189,7 @@ export function App() {
 
                 {/* Approved Student & Collaboration Routes */}
                 <Route path="/app" element={<RequireApprovedUser><DashboardPage /></RequireApprovedUser>} />
+                <Route path="/app/community" element={<RequireApprovedUser><CommunityHubPage /></RequireApprovedUser>} />
                 <Route path="/app/explore" element={<RequireApprovedUser><ExplorePage /></RequireApprovedUser>} />
                 <Route path="/app/global" element={<RequireApprovedUser><GlobalCommunityPage /></RequireApprovedUser>} />
                 <Route path="/app/school" element={<RequireApprovedUser><MySchoolPage /></RequireApprovedUser>} />

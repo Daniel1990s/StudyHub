@@ -5,7 +5,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   increment,
   limit,
@@ -13,7 +12,6 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
   type Unsubscribe,
@@ -21,6 +19,8 @@ import {
 import { ETHIOPIAN_DEPARTMENTS } from '@/constants/academics';
 import { requireDb } from '@/lib/firebase/config';
 import { uploadFileToStorage } from '@/lib/storage/upload';
+import { callApi } from '@/lib/api/client';
+import { useOfflineSyncStore } from '@/lib/mobile/offlineQueue';
 import type {
   Comment,
   Post,
@@ -149,27 +149,30 @@ export async function toggleReaction(
   user: Pick<UserProfile, 'uid' | 'fullName' | 'photoURL'>,
   reactionType: ReactionType
 ) {
-  const db = requireDb();
-  const reactionId = `${user.uid}_${reactionType}`;
-  const reactionRef = doc(db, 'posts', postId, 'reactions', reactionId);
-  const postRef = doc(db, 'posts', postId);
-
-  const existing = await getDoc(reactionRef);
-  if (existing.exists()) {
-    await deleteDoc(reactionRef);
-    await updateDoc(postRef, { [`reactionCounts.${reactionType}`]: increment(-1) });
-    return false;
-  } else {
-    await setDoc(reactionRef, {
-      userId: user.uid,
-      userName: user.fullName,
-      userPhotoURL: user.photoURL ?? '',
-      reactionType,
-      createdAt: serverTimestamp(),
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await useOfflineSyncStore.getState().enqueue({
+      uid: user.uid,
+      kind: 'api_call',
+      label: 'Post reaction',
+      dedupeKey: `post_react:${postId}:${reactionType}`,
+      payload: {
+        endpoint: '/api/reactions',
+        body: { action: 'togglePostReaction', postId, reactionType },
+      },
     });
-    await updateDoc(postRef, { [`reactionCounts.${reactionType}`]: increment(1) });
     return true;
   }
+
+  const res = await callApi<{
+    active: boolean;
+    reactionType: ReactionType | null;
+    reactionCounts: Record<string, number>;
+  }>('/api/reactions', {
+    action: 'togglePostReaction',
+    postId,
+    reactionType,
+  });
+  return res.active;
 }
 
 export async function fetchPostReactions(postId: string): Promise<PostReaction[]> {
@@ -229,27 +232,31 @@ export async function toggleCommentReaction(
   user: Pick<UserProfile, 'uid' | 'fullName' | 'photoURL'>,
   reactionType: ReactionType
 ) {
-  const db = requireDb();
-  const reactionId = `${user.uid}_${reactionType}`;
-  const reactionRef = doc(db, 'posts', postId, 'comments', commentId, 'reactions', reactionId);
-  const commentRef = doc(db, 'posts', postId, 'comments', commentId);
-
-  const existing = await getDoc(reactionRef);
-  if (existing.exists()) {
-    await deleteDoc(reactionRef);
-    await updateDoc(commentRef, { [`reactionCounts.${reactionType}`]: increment(-1) });
-    return false;
-  } else {
-    await setDoc(reactionRef, {
-      userId: user.uid,
-      userName: user.fullName,
-      userPhotoURL: user.photoURL ?? '',
-      reactionType,
-      createdAt: serverTimestamp(),
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await useOfflineSyncStore.getState().enqueue({
+      uid: user.uid,
+      kind: 'api_call',
+      label: 'Comment reaction',
+      dedupeKey: `comment_react:${postId}:${commentId}:${reactionType}`,
+      payload: {
+        endpoint: '/api/reactions',
+        body: { action: 'toggleCommentReaction', postId, commentId, reactionType },
+      },
     });
-    await updateDoc(commentRef, { [`reactionCounts.${reactionType}`]: increment(1) });
     return true;
   }
+
+  const res = await callApi<{
+    active: boolean;
+    reactionType: ReactionType | null;
+    reactionCounts: Record<string, number>;
+  }>('/api/reactions', {
+    action: 'toggleCommentReaction',
+    postId,
+    commentId,
+    reactionType,
+  });
+  return res.active;
 }
 
 export async function submitReport(params: {

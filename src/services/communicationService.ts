@@ -39,6 +39,13 @@ export const ALLOWED_CHAT_MIME_TYPES = new Set([
   'image/jpeg',
   'image/webp',
   'image/gif',
+  'video/mp4',
+  'video/webm',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/wav',
   'application/pdf',
   'text/plain',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -194,6 +201,8 @@ export async function sendChatMessage(params: {
   text: string;
   file?: File | null;
   replyTo?: ChatMessageReply | null;
+  forwardedFrom?: ChatMessage['forwardedFrom'] | null;
+  disappearingSeconds?: number;
 }) {
   const db = requireDb();
   const attachments: PostAttachment[] = [];
@@ -213,7 +222,22 @@ export async function sendChatMessage(params: {
     });
   }
 
-  const msgType = attachments.length > 0 ? (attachments[0].contentType.startsWith('image/') ? 'image' : 'file') : 'text';
+  const mime = attachments[0]?.contentType ?? '';
+  const msgType: ChatMessage['messageType'] =
+    attachments.length > 0
+      ? mime.startsWith('image/')
+        ? 'image'
+        : mime.startsWith('audio/')
+          ? 'voice'
+          : mime.startsWith('video/')
+            ? 'video'
+            : 'file'
+      : 'text';
+
+  const expiresAt =
+    params.disappearingSeconds && params.disappearingSeconds > 0
+      ? new Date(Date.now() + params.disappearingSeconds * 1000)
+      : undefined;
 
   await addDoc(collection(db, 'conversations', params.conversationId, 'messages'), {
     conversationId: params.conversationId,
@@ -232,21 +256,61 @@ export async function sendChatMessage(params: {
           },
         }
       : {}),
+    ...(params.forwardedFrom ? { forwardedFrom: params.forwardedFrom } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
     readBy: [params.sender.uid],
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
   await updateDoc(doc(db, 'conversations', params.conversationId), {
-    lastMessage: params.text || attachments[0]?.name || 'Attachment',
+    lastMessage:
+      params.text ||
+      (msgType === 'voice' ? 'Voice message' : attachments[0]?.name) ||
+      'Attachment',
     lastMessageAt: serverTimestamp(),
   });
 
   // Trigger server-created notifications without requiring Firebase Cloud Functions
   void callApi('/api/messages-notify', {
     conversationId: params.conversationId,
-    preview: (params.text || attachments[0]?.name || 'Sent an attachment').slice(0, 120),
+    preview: (
+      params.text ||
+      (msgType === 'voice' ? 'Sent a voice message' : attachments[0]?.name) ||
+      'Sent an attachment'
+    ).slice(0, 120),
   }).catch(() => null);
+}
+
+export async function setTypingStatus(conversationId: string, uid: string, typing: boolean) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    [`typingUsers.${uid}`]: typing ? serverTimestamp() : null,
+  }).catch(() => null);
+}
+
+export async function pinChatMessage(
+  conversationId: string,
+  pinnedMessage: Conversation['pinnedMessage'],
+) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    pinnedMessage: pinnedMessage ?? null,
+  });
+}
+
+export async function setDisappearingMessages(conversationId: string, seconds: number) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    disappearingSeconds: seconds,
+  });
+}
+
+export async function updateGroupAdmins(conversationId: string, adminIds: string[]) {
+  const db = requireDb();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    adminIds,
+  });
 }
 
 export async function fetchApprovedChatDirectory(): Promise<UserProfile[]> {

@@ -78,15 +78,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (unmutedRecipients.length > 0) {
         const senderSnap = await db.collection('users').doc(caller.uid).get();
         const senderName = String(senderSnap.data()?.fullName || 'New Message');
-        await sendPushToUsers(unmutedRecipients, {
-          title: conv.type === 'group' ? String(conv.title || 'Group Message') : senderName,
-          body: preview ? preview : 'Sent you a message',
-          data: {
-            type: 'new_message',
-            targetType: 'message',
-            targetId: conversationId,
-          },
-        });
+        const withPreview: string[] = [];
+        const withoutPreview: string[] = [];
+        await Promise.all(
+          unmutedRecipients.map(async (recipientId) => {
+            const rSnap = await db.collection('users').doc(recipientId).get();
+            if (rSnap.data()?.notificationPreviews === false) {
+              withoutPreview.push(recipientId);
+            } else {
+              withPreview.push(recipientId);
+            }
+          })
+        );
+        const title = conv.type === 'group' ? String(conv.title || 'Group Message') : senderName;
+        if (withPreview.length > 0) {
+          await sendPushToUsers(withPreview, {
+            title,
+            body: preview ? preview : 'Sent you a message',
+            data: {
+              type: 'new_message',
+              targetType: 'message',
+              targetId: conversationId,
+            },
+          });
+        }
+        if (withoutPreview.length > 0) {
+          await sendPushToUsers(withoutPreview, {
+            title,
+            body: 'You have a new message',
+            data: {
+              type: 'new_message',
+              targetType: 'message',
+              targetId: conversationId,
+            },
+          });
+        }
       }
     }
 

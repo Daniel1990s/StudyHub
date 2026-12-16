@@ -151,6 +151,25 @@ export function PostFeedWidget({
 
   const handleReact = async (postId: string, type: ReactionType) => {
     if (!profile) return;
+    const prevPosts = qc.getQueryData<Post[]>(['posts', visibility, schoolId, projectId, groupId, sortBy, pageSize]);
+    qc.setQueryData<Post[]>(
+      ['posts', visibility, schoolId, projectId, groupId, sortBy, pageSize],
+      (old) =>
+        old?.map((p) => {
+          if (p.id !== postId) return p;
+          return {
+            ...p,
+            reactionCounts: {
+              like: p.reactionCounts?.like ?? 0,
+              love: p.reactionCounts?.love ?? 0,
+              helpful: p.reactionCounts?.helpful ?? 0,
+              interesting: p.reactionCounts?.interesting ?? 0,
+              ...(p.reactionCounts ?? {}),
+              [type]: Math.max(0, (p.reactionCounts?.[type] ?? 0) + 1),
+            } as Post['reactionCounts'],
+          };
+        })
+    );
     try {
       await toggleReaction(postId, profile, type);
       void qc.invalidateQueries({ queryKey: ['posts'] });
@@ -158,6 +177,9 @@ export function PostFeedWidget({
         void qc.invalidateQueries({ queryKey: ['post-reactions', postId] });
       }
     } catch (err) {
+      if (prevPosts) {
+        qc.setQueryData(['posts', visibility, schoolId, projectId, groupId, sortBy, pageSize], prevPosts);
+      }
       toast.error(getFriendlyErrorMessage(err));
     }
   };
