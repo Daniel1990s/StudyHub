@@ -36,6 +36,11 @@ rules_version = '2';
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //   - lastActiveAt: timestamp (optional)
+// Subcollection: pushTokens/{tokenId}
+// Fields:
+//   - token: string (required, 1..512)
+//   - platform: string (required, 'android' | 'ios' | 'web')
+//   - updatedAt: timestamp (required)
 //
 // Collection: schools
 // Document ID: {schoolId}
@@ -386,6 +391,14 @@ service cloud.firestore {
         (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp) &&
         request.resource.data.updatedAt is timestamp &&
         (!('lastActiveAt' in request.resource.data) || request.resource.data.lastActiveAt is timestamp);
+    }
+
+    function isValidPushToken() {
+      return hasOnlyAllowedFields(['token', 'platform', 'updatedAt']) &&
+        hasRequiredFields(['token', 'platform', 'updatedAt']) &&
+        validStringLength('token', 1, 512) &&
+        request.resource.data.platform in ['android', 'ios', 'web'] &&
+        request.resource.data.updatedAt is timestamp;
     }
 
     function isValidRegistrationRequest(uid) {
@@ -786,6 +799,13 @@ service cloud.firestore {
       allow update: if isOwner(uid) && isValidUserUpdate();
 
       allow delete: if false;
+
+      match /pushTokens/{tokenId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidPushToken();
+        allow update: if isOwner(uid) && isValidPushToken();
+        allow delete: if isOwner(uid);
+      }
     }
 
     // 2. Schools (active schools publicly readable for registration dropdown; writes via Cloud Functions only)

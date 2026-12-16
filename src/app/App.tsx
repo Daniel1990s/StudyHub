@@ -1,14 +1,21 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Keyboard } from '@capacitor/keyboard';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
-import { AuthProvider } from '@/app/providers/AuthProvider';
+import { AuthProvider, useAuth } from '@/app/providers/AuthProvider';
 import { PublicOnly, RequireApprovedUser, RequireAuth, RequireRole } from '@/app/guards/RouteGuards';
 import { ErrorBoundary } from '@/components/common/error-boundary';
 import { useThemeStore } from '@/stores/themeStore';
 import { initServerClockCalibration } from '@/lib/utils/dates';
+import { queryClient } from '@/lib/queryClient';
+import { hydratePreferencesFromNative } from '@/lib/mobile/preferences';
+import { initNetworkListener, registerOfflineHandler } from '@/lib/mobile/offlineQueue';
+import { initNativePushNotifications } from '@/lib/mobile/pushNotifications';
+import { callApi } from '@/lib/api/client';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const LandingPage = lazy(() => import('@/pages/public/LandingPage').then((m) => ({ default: m.LandingPage })));
@@ -69,14 +76,33 @@ const DepartmentAdminDashboardPage = lazy(() =>
   import('@/pages/admin/DepartmentAdminDashboardPage').then((m) => ({ default: m.DepartmentAdminDashboardPage }))
 );
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-    },
-  },
-});
+function NativeBridge() {
+  const { profile, accountStatus } = useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!profile?.uid || accountStatus !== 'approved') return;
+    let cancelled = false;
+    let cleanup: (() => void) | null = null;
+
+    void initNativePushNotifications(profile.uid, (route) => {
+      navigate(route);
+    }).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        cleanup = fn;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [profile?.uid, accountStatus, navigate]);
+
+  return null;
+}
 
 function RouteFallback() {
   return (
@@ -92,12 +118,30 @@ export function App() {
 
   useEffect(() => {
     initServerClockCalibration();
+    registerOfflineHandler('api_call', async (op) => {
+      const endpoint = String(op.payload.endpoint ?? '');
+      const body = (op.payload.body as Record<string, unknown> | undefined) ?? {};
+      if (!endpoint) return;
+      await callApi(endpoint, body);
+    });
+
+    void hydratePreferencesFromNative().then(() => {
+      useThemeStore.getState().rehydrateFromStorage();
+    });
+
+    let cleanupNetwork: (() => void) | null = null;
+    void initNetworkListener().then((fn) => {
+      cleanupNetwork = fn;
+    });
+
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => syncSystemTheme();
     media.addEventListener('change', handler);
 
     let backHandle: { remove: () => Promise<void> } | null = null;
     if (Capacitor.isNativePlatform()) {
+      void SplashScreen.hide().catch(() => null);
+      void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => null);
       void CapApp.addListener('backButton', ({ canGoBack }) => {
         if (canGoBack) {
           window.history.back();
@@ -111,6 +155,7 @@ export function App() {
 
     return () => {
       media.removeEventListener('change', handler);
+      cleanupNetwork?.();
       if (backHandle) {
         void backHandle.remove();
       }
@@ -122,6 +167,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <BrowserRouter>
+            <NativeBridge />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public Routes */}

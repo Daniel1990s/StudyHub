@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { ROLE_LABELS } from '@/constants/roles';
 import { cn } from '@/lib/utils/cn';
 import { isUserOnline, useNow } from '@/lib/utils/presence';
+import { OfflineSyncBanner } from '@/components/mobile/OfflineSyncBanner';
 
 export function AppLayout({
   children,
@@ -644,13 +645,15 @@ export function AppLayout({
           </div>
         </header>
 
+        <OfflineSyncBanner />
+
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
       </div>
 
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-border bg-card/95 backdrop-blur-md h-16 px-2"
+        className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-border bg-card/95 backdrop-blur-md min-h-16 px-2 pb-[env(safe-area-inset-bottom)]"
       >
         {MOBILE_BOTTOM_NAV.map((item) => {
           const Icon = item.icon;

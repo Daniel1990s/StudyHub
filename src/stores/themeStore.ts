@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { removeAppPreference, setAppPreference } from '@/lib/mobile/preferences';
 
 export type ThemePreference =
   | 'purple_dark'
@@ -79,6 +82,7 @@ interface ThemeState {
   resetToDefault: () => void;
   toggleTheme: () => void;
   syncSystemTheme: () => void;
+  rehydrateFromStorage: () => void;
 }
 
 const STORAGE_KEY = 'studyhub-theme';
@@ -115,6 +119,10 @@ function applyThemeClass(preference: ThemePreference): 'light' | 'dark' {
   if (preference !== 'system' && preference !== 'light' && preference !== 'dark') {
     root.classList.add(`theme-${preference}`);
   }
+  if (Capacitor.isNativePlatform()) {
+    void StatusBar.setStyle({ style: resolved === 'dark' ? Style.Dark : Style.Light }).catch(() => null);
+    void StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#09090b' : '#f8fafc' }).catch(() => null);
+  }
   return resolved;
 }
 
@@ -127,21 +135,17 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   fontSize: (typeof window !== 'undefined' && (localStorage.getItem('studyhub-font-size') as FontSizePreference)) || 'md',
   density: (typeof window !== 'undefined' && (localStorage.getItem('studyhub-density') as DensityPreference)) || 'comfortable',
   setPreference: (preference) => {
-    try {
-      if (preference === 'system') {
-        localStorage.removeItem(STORAGE_KEY);
-      } else {
-        localStorage.setItem(STORAGE_KEY, preference);
-      }
-    } catch {
-      // ignore storage errors
+    if (preference === 'system') {
+      void removeAppPreference(STORAGE_KEY);
+    } else {
+      void setAppPreference(STORAGE_KEY, preference);
     }
     const resolved = applyThemeClass(preference);
     set({ preference, resolvedTheme: resolved });
   },
   setFontSize: (fontSize) => {
+    void setAppPreference('studyhub-font-size', fontSize);
     try {
-      localStorage.setItem('studyhub-font-size', fontSize);
       document.documentElement.style.fontSize = fontSize === 'sm' ? '14px' : fontSize === 'lg' ? '18px' : '16px';
     } catch {
       // ignore
@@ -149,12 +153,20 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     set({ fontSize });
   },
   setDensity: (density) => {
+    void setAppPreference('studyhub-density', density);
+    set({ density });
+  },
+  rehydrateFromStorage: () => {
+    const pref = getInitialPreference();
+    const resolved = applyThemeClass(pref);
+    const fontSize = (typeof window !== 'undefined' && (localStorage.getItem('studyhub-font-size') as FontSizePreference)) || 'md';
+    const density = (typeof window !== 'undefined' && (localStorage.getItem('studyhub-density') as DensityPreference)) || 'comfortable';
     try {
-      localStorage.setItem('studyhub-density', density);
+      document.documentElement.style.fontSize = fontSize === 'sm' ? '14px' : fontSize === 'lg' ? '18px' : '16px';
     } catch {
       // ignore
     }
-    set({ density });
+    set({ preference: pref, resolvedTheme: resolved, fontSize, density });
   },
   resetToDefault: () => {
     get().setPreference('system');

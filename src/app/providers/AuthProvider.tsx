@@ -2,6 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from '@/lib/firebase/config';
+import { queryClient } from '@/lib/queryClient';
+import { clearAccountLocalData } from '@/lib/mobile/preferences';
+import { useOfflineSyncStore } from '@/lib/mobile/offlineQueue';
+import { unregisterPushNotifications } from '@/lib/mobile/pushNotifications';
 import type { AccountStatus, UserProfile, UserRole } from '@/types';
 
 interface AuthClaims {
@@ -75,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setFirebaseUser(user);
+      void useOfflineSyncStore.getState().setUid(user?.uid ?? null);
       if (!user) {
         setProfile(null);
         setClaims({});
@@ -117,9 +122,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (!auth) return;
-    if (firebaseUser?.uid) {
-      await updatePresence(firebaseUser.uid, false, true);
+    const uid = firebaseUser?.uid;
+    if (uid) {
+      await updatePresence(uid, false, true);
+      await unregisterPushNotifications(uid);
     }
+    await useOfflineSyncStore.getState().setUid(null);
+    await clearAccountLocalData(uid);
+    queryClient.clear();
     await signOut(auth);
   }, [firebaseUser?.uid, updatePresence]);
 
