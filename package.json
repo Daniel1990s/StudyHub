@@ -1,7 +1,7 @@
 {
   "name": "studyhub",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "engines": {
     "node": "22.x"
   },
@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "cap:sync": "npm run build && npx cap sync android",
-    "cap:android": "npx cap open android"
+    "cap:android": "npx cap open android",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

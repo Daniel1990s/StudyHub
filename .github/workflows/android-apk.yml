@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
     paths:
       - 'src/**'
       - 'public/**'
@@ -48,17 +49,22 @@ jobs:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL || 'https://studyhub-one-phi.vercel.app' }}
         run: npm run cap:sync
 
+      - name: Read app version
+        id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Build Android Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/StudyHub-v${{ steps.ver.outputs.version }}-debug.apk"
 
       - name: Upload StudyHub Android APK
         uses: actions/upload-artifact@v7
         with:
-          name: StudyHub-android-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: StudyHub-v${{ steps.ver.outputs.version }}-debug-apk
+          path: android/app/build/outputs/apk/debug/StudyHub-v${{ steps.ver.outputs.version }}-debug.apk
 
       - name: Decode Release Keystore (if configured)
         if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -79,7 +85,7 @@ jobs:
         if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: StudyHub-android-release
+          name: StudyHub-v${{ steps.ver.outputs.version }}-release
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
