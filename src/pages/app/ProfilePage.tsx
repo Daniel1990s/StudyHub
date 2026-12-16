@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Camera, Edit3, Loader2, Save, Upload, X } from 'lucide-react';
+import { Bell, Camera, ChevronRight, Edit3, Loader2, LogOut, Palette, Save, Shield, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -23,7 +24,7 @@ import { getFriendlyErrorMessage } from '@/lib/utils/errors';
 import { ROLE_LABELS } from '@/constants/roles';
 
 export function ProfilePage() {
-  const { profile, role, refreshAuth } = useAuth();
+  const { profile, role, refreshAuth, logout } = useAuth();
   const now = useNow(30_000);
   const projectsQuery = useQuery({
     queryKey: ['profile-projects-count', profile?.schoolId, profile?.uid, role],
@@ -461,6 +462,56 @@ export function ProfilePage() {
                 </div>
               </form>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Account &amp; Settings</CardTitle>
+            <CardDescription>Manage appearance, privacy, notifications, and security.</CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y divide-border p-0">
+            {[
+              { label: 'Appearance & Home Layout', desc: '15 themes, font size, density & layout', to: '/app/settings', icon: Palette },
+              { label: 'Privacy & Safety', desc: 'Online status, read receipts & blocked users', to: '/app/settings', icon: Shield },
+              { label: 'Notification Settings', desc: 'Sounds, previews & category alerts', to: '/app/settings', icon: Bell },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  className="flex items-center justify-between gap-3 px-6 py-3.5 hover:bg-secondary/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="text-xs text-muted-foreground truncate">{item.desc}</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="flex w-full items-center justify-between gap-3 px-6 py-3.5 text-left text-destructive hover:bg-destructive/10 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+                  <LogOut className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium">Sign Out</p>
+                  <p className="text-xs text-muted-foreground">End your current session on this device</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            </button>
           </CardContent>
         </Card>
 

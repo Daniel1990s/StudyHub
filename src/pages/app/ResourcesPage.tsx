@@ -174,6 +174,7 @@ export function ResourcesPage() {
                     type="file"
                     accept=".pdf,.docx,.pptx,.xlsx,.txt,.png,.jpg,.jpeg,.webp"
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    className="h-auto py-1.5 file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1 file:text-xs file:font-medium file:text-secondary-foreground"
                     required
                   />
                 </div>

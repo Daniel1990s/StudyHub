@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 import {
   Bell,
@@ -11,6 +12,7 @@ import {
   FolderKanban,
   Globe2,
   Home,
+  LayoutGrid,
   Loader2,
   LogOut,
   Megaphone,
@@ -26,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ADMIN_NAV_ITEMS, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
+import { ADMIN_NAV_ITEMS, ANDROID_BOTTOM_NAV, MAIN_NAV_ITEMS, MOBILE_BOTTOM_NAV, type NavBadgeKey } from '@/constants/navigation';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { db, isFirebaseConfigured } from '@/lib/firebase/config';
 import { firestoreSearchProvider, type SearchResults } from '@/services/productivityService';
@@ -39,6 +41,7 @@ import { cn } from '@/lib/utils/cn';
 import { isUserOnline, useNow } from '@/lib/utils/presence';
 import { setAppPreference } from '@/lib/mobile/preferences';
 import { OfflineSyncBanner } from '@/components/mobile/OfflineSyncBanner';
+import { QuickAccessSheet } from '@/components/mobile/QuickAccessSheet';
 
 export function AppLayout({
   children,
@@ -53,6 +56,8 @@ export function AppLayout({
   const now = useNow(30_000);
   const myOnline = isUserOnline(profile, now);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [quickAccessOpen, setQuickAccessOpen] = useState(false);
+  const isNativeAndroid = Capacitor.isNativePlatform();
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     main: true,
     academic: true,
@@ -62,8 +67,13 @@ export function AppLayout({
 
   useEffect(() => {
     const onCloseDrawer = () => setSidebarOpen(false);
+    const onCloseQuickSheet = () => setQuickAccessOpen(false);
     window.addEventListener('studyhub-close-drawer', onCloseDrawer);
-    return () => window.removeEventListener('studyhub-close-drawer', onCloseDrawer);
+    window.addEventListener('studyhub-close-quick-sheet', onCloseQuickSheet);
+    return () => {
+      window.removeEventListener('studyhub-close-drawer', onCloseDrawer);
+      window.removeEventListener('studyhub-close-quick-sheet', onCloseQuickSheet);
+    };
   }, []);
 
   useEffect(() => {
@@ -465,30 +475,32 @@ export function AppLayout({
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
-      {/* Desktop Sidebar (collapsed by default, expands on hover or when pinned) */}
-      <aside
-        onMouseEnter={() => {
-          if (sidebarHoverTimerRef.current) {
-            clearTimeout(sidebarHoverTimerRef.current);
-            sidebarHoverTimerRef.current = null;
-          }
-          setSidebarHovered(true);
-        }}
-        onMouseLeave={() => {
-          sidebarHoverTimerRef.current = setTimeout(() => {
-            setSidebarHovered(false);
-          }, 140);
-        }}
-        className={cn(
-          'hidden lg:block shrink-0 border-r border-border bg-card sticky top-0 h-screen transition-all duration-200 ease-out overflow-hidden',
-          isDesktopExpanded ? 'w-64' : 'w-16'
-        )}
-      >
-        {renderNavContent(isDesktopExpanded)}
-      </aside>
+      {/* Desktop Sidebar (web only — completely removed on native Android) */}
+      {!isNativeAndroid && (
+        <aside
+          onMouseEnter={() => {
+            if (sidebarHoverTimerRef.current) {
+              clearTimeout(sidebarHoverTimerRef.current);
+              sidebarHoverTimerRef.current = null;
+            }
+            setSidebarHovered(true);
+          }}
+          onMouseLeave={() => {
+            sidebarHoverTimerRef.current = setTimeout(() => {
+              setSidebarHovered(false);
+            }, 140);
+          }}
+          className={cn(
+            'hidden lg:block shrink-0 border-r border-border bg-card sticky top-0 h-screen transition-all duration-200 ease-out overflow-hidden',
+            isDesktopExpanded ? 'w-64' : 'w-16'
+          )}
+        >
+          {renderNavContent(isDesktopExpanded)}
+        </aside>
+      )}
 
-      {/* Mobile Drawer (Telegram-inspired sectioned Android drawer; web sidebar above is unchanged) */}
-      {sidebarOpen && (
+      {/* Mobile Drawer (web mobile only — completely removed on native Android) */}
+      {!isNativeAndroid && sidebarOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex animate-in fade-in duration-150">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-[1px]" onClick={() => setSidebarOpen(false)} />
           <aside className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl">
@@ -664,21 +676,23 @@ export function AppLayout({
       <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-md sm:px-6">
           <div className="flex items-center gap-3 flex-1 min-w-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative lg:hidden shrink-0"
-              aria-label="Open navigation"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu className="h-5 w-5" />
-              {hasTopLevelNotification && (
-                <span
-                  className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-background"
-                  aria-label="New notifications"
-                />
-              )}
-            </Button>
+            {!isNativeAndroid && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative lg:hidden shrink-0"
+                aria-label="Open navigation"
+                onClick={() => setSidebarOpen(true)}
+              >
+                <Menu className="h-5 w-5" />
+                {hasTopLevelNotification && (
+                  <span
+                    className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-destructive ring-2 ring-background"
+                    aria-label="New notifications"
+                  />
+                )}
+              </Button>
+            )}
             <div ref={searchBoxRef} className="relative max-w-md flex-1">
               <form onSubmit={handleQuickSearch} className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -855,6 +869,24 @@ export function AppLayout({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {isNativeAndroid && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative"
+                aria-label="Quick Access"
+                title="Quick Access"
+                onClick={() => setQuickAccessOpen(true)}
+              >
+                <LayoutGrid className="h-5 w-5" />
+                {(liveUnreadNotifs || unreadNotifications) > 0 && (
+                  <span
+                    className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive ring-2 ring-background"
+                    aria-label="Unread notifications"
+                  />
+                )}
+              </Button>
+            )}
             <ThemeToggle />
             <Link to="/app/profile" className="hidden sm:flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-secondary">
               <Avatar src={profile?.photoURL} name={profile?.fullName} size="sm" />
@@ -867,12 +899,15 @@ export function AppLayout({
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Bottom Navigation (5 tabs on Android; web mobile bottom nav preserved) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-border bg-card/95 backdrop-blur-md min-h-16 px-2 pb-[env(safe-area-inset-bottom)]"
+        className={cn(
+          'fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t border-border bg-card/95 backdrop-blur-md min-h-16 px-2 pb-[env(safe-area-inset-bottom)]',
+          isNativeAndroid ? '' : 'lg:hidden'
+        )}
       >
-        {MOBILE_BOTTOM_NAV.map((item) => {
+        {(isNativeAndroid ? ANDROID_BOTTOM_NAV : MOBILE_BOTTOM_NAV).map((item) => {
           const Icon = item.icon;
           const badgeCount = getBadgeCount(item.badgeKey);
           return (
@@ -882,7 +917,7 @@ export function AppLayout({
               end={item.to === '/app'}
               className={({ isActive }) =>
                 cn(
-                  'flex flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                  'flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
                   isActive ? 'text-primary' : 'text-muted-foreground'
                 )
               }
@@ -900,6 +935,12 @@ export function AppLayout({
           );
         })}
       </nav>
+
+      <QuickAccessSheet
+        open={quickAccessOpen}
+        onClose={() => setQuickAccessOpen(false)}
+        unreadNotifications={liveUnreadNotifs || unreadNotifications}
+      />
     </div>
   );
 }

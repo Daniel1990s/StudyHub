@@ -189,8 +189,9 @@ export function SettingsPage() {
             <div className="space-y-1.5">
               <Label htmlFor="densityPref">Layout Density</Label>
               <Select id="densityPref" value={density} onChange={(e) => setDensity(e.target.value as DensityPreference)}>
-                <option value="comfortable">Comfortable</option>
                 <option value="compact">Compact</option>
+                <option value="comfortable">Comfortable</option>
+                <option value="spacious">Spacious</option>
               </Select>
             </div>
             <div className="space-y-1.5 sm:col-span-3">

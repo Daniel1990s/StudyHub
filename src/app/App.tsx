@@ -180,6 +180,10 @@ export function App() {
       void SplashScreen.hide().catch(() => null);
       void Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => null);
       void CapApp.addListener('backButton', ({ canGoBack }) => {
+        if (document.body.dataset.quickSheetOpen === '1') {
+          window.dispatchEvent(new CustomEvent('studyhub-close-quick-sheet'));
+          return;
+        }
         if (document.body.dataset.drawerOpen === '1') {
           window.dispatchEvent(new CustomEvent('studyhub-close-drawer'));
           return;

@@ -2,6 +2,14 @@
 
 All notable updates and upgrades are separated by version.
 
+## v1.3.0 (Android 5-Tab Navigation, Quick Access Sheet & Spacious Density)
+- Completely removed sidebar and hamburger menu on native Android (`AppLayout.tsx`) while keeping the web sidebar and web mobile drawer unchanged.
+- Implemented the 5-tab Android bottom navigation (`Home`, `Chats`, `Community`, `Meetings`, `Profile`) via `ANDROID_BOTTOM_NAV`.
+- Added the `QuickAccessSheet` bottom sheet in the header (`Calendar`, `Notifications`, `Quick Search`, `Announcements`) with swipe-down, tap-outside, and Android back-button dismissal.
+- Added `Account & Settings` quick navigation links and `Sign Out` to `ProfilePage.tsx`.
+- Added `Spacious` layout density (`data-density="spacious"`) alongside `Compact` and `Comfortable`.
+- Fixed dark-mode `Choose File` button visibility on resource uploads (`ResourcesPage.tsx` and `globals.css`).
+
 ## v1.2.0 (Session Restoration, Privacy/Notifications Fix & Android Drawer)
 - Fixed Android session restoration at `/` via `RootEntry` (`src/app/App.tsx`) and `studyhub_last_route` persistence so reopening StudyHub restores the authenticated session instead of showing the public welcome page.
 - Fixed privacy and notification settings `"You do not have permission to perform this action."` error via authenticated `/api/user-preferences` endpoint (`api/user-preferences.ts`) and `updateMyPreferences()` with offline queueing.

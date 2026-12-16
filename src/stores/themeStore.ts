@@ -29,7 +29,7 @@ export type ThemePreference =
   | 'system';
 
 export type FontSizePreference = 'sm' | 'md' | 'lg';
-export type DensityPreference = 'comfortable' | 'compact';
+export type DensityPreference = 'compact' | 'comfortable' | 'spacious';
 
 const DARK_THEMES = new Set<string>([
   'dark',

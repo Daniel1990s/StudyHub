@@ -81,3 +81,11 @@ export const MOBILE_BOTTOM_NAV: NavItem[] = [
   { label: 'Meetings', to: '/app/meetings', icon: Video, badgeKey: 'meetings' },
   { label: 'Profile', to: '/app/profile', icon: User },
 ];
+
+export const ANDROID_BOTTOM_NAV: NavItem[] = [
+  { label: 'Home', to: '/app', icon: Home },
+  { label: 'Chats', to: '/app/messages', icon: MessageSquare, badgeKey: 'messages' },
+  { label: 'Community', to: '/app/community', icon: Globe2 },
+  { label: 'Meetings', to: '/app/meetings', icon: Video, badgeKey: 'meetings' },
+  { label: 'Profile', to: '/app/profile', icon: User },
+];
