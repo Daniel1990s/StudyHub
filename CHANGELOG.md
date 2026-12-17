@@ -2,6 +2,12 @@
 
 All notable updates and upgrades are separated by version.
 
+## v1.4.0 (Android Chat Switching, Attachment Popup & Fast Voice/Video Meetings)
+- Fixed Android chat switching (`MessagesPage.tsx` & `App.tsx`) with full-screen contact list vs conversation thread toggle, `?chat=` URL sync, and Android back button / header back arrow support.
+- Fixed starting new direct chats from People and search results via `handleStartDirectChat` and `?with=` cleanup so new conversations open immediately.
+- Moved attached file previews out of the message input box into a dedicated floating attachment preview card above the composer with image thumbnail, file size, and remove button.
+- Optimized `MeetingsPage.tsx` for fast WhatsApp/Telegram-style calls with a 3.5-second token/LiveKit fallback timeout, one-tap `Voice` (audio-only) and `Video` join buttons, and live Audio-Only / Video switching.
+
 ## v1.3.0 (Android 5-Tab Navigation, Quick Access Sheet & Spacious Density)
 - Completely removed sidebar and hamburger menu on native Android (`AppLayout.tsx`) while keeping the web sidebar and web mobile drawer unchanged.
 - Implemented the 5-tab Android bottom navigation (`Home`, `Chats`, `Community`, `Meetings`, `Profile`) via `ANDROID_BOTTOM_NAV`.

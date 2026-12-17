@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LiveKitRoom, VideoConference } from '@livekit/components-react';
 import '@livekit/components-styles';
-import { ExternalLink, Loader2, PhoneOff, Plus, Video } from 'lucide-react';
+import { ExternalLink, Loader2, Phone, PhoneOff, Plus, Video, VideoOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -52,10 +52,11 @@ export function MeetingsPage() {
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [videoServer, setVideoServer] = useState<'p2p' | 'sfu'>('p2p');
+  const [callMode, setCallMode] = useState<'video' | 'audio'>('video');
   const fallbackTriggeredRef = useRef(false);
   const connectedRef = useRef(false);
 
-  // Fast 6-second timeout if LiveKit WebSocket/ICE hangs instead of waiting minutes
+  // Fast 3.5-second timeout if LiveKit WebSocket/ICE hangs instead of waiting minutes
   useEffect(() => {
     if (activeProvider !== 'livekit' || connectedRef.current) return;
     const timer = setTimeout(() => {
@@ -66,7 +67,7 @@ export function MeetingsPage() {
         setActiveToken(null);
         setActiveRoomName((prev) => prev || (activeMeetingId ? `studyhub-${activeMeetingId}` : 'studyhub-room'));
       }
-    }, 6000);
+    }, 3500);
     return () => clearTimeout(timer);
   }, [activeProvider, activeMeetingId]);
 
@@ -100,25 +101,32 @@ export function MeetingsPage() {
     }
   };
 
-  const requestMediaPermissions = async () => {
+  const requestMediaPermissions = async (mode: 'video' | 'audio' = 'video') => {
     if (!navigator.mediaDevices?.getUserMedia) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mode === 'video' });
       stream.getTracks().forEach((t) => t.stop());
     } catch {
       try {
         const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioOnly.getTracks().forEach((t) => t.stop());
       } catch {
-        toast.info('Please allow camera and microphone access in your browser for the meeting.');
+        toast.info('Please allow camera and microphone access in your device settings for the meeting.');
       }
     }
   };
 
-  const handleJoin = async (meetingId: string, hostId?: string, fallbackRoomName?: string) => {
+  const handleJoin = async (
+    meetingId: string,
+    hostId?: string,
+    fallbackRoomName?: string,
+    mode: 'video' | 'audio' = 'video'
+  ) => {
     setJoiningId(meetingId);
+    setCallMode(mode);
     fallbackTriggeredRef.current = false;
     connectedRef.current = false;
+    void requestMediaPermissions(mode);
 
     // If LiveKit is not configured and we already have the room name, open immediately
     // while updating meeting status in the background so users don't wait on a cold API call.
@@ -137,12 +145,20 @@ export function MeetingsPage() {
     }
 
     try {
-      const res = await callGenerateLiveKitToken(meetingId);
+      const tokenPromise = callGenerateLiveKitToken(meetingId);
+      const res = fallbackRoomName
+        ? await Promise.race([
+            tokenPromise,
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Token request timed out')), 3500)
+            ),
+          ])
+        : await tokenPromise;
+
       setActiveRoomName(res.roomName || fallbackRoomName || `studyhub-${meetingId}`);
       setActiveMeetingId(meetingId);
       setActiveIsHost(Boolean(res.isHost || (hostId && hostId === profile?.uid)));
       if (res.provider === 'livekit' && res.token && isLiveKitConfigured) {
-        void requestMediaPermissions();
         setActiveProvider('livekit');
         setActiveToken(res.token);
       } else {
@@ -152,7 +168,6 @@ export function MeetingsPage() {
       void qc.invalidateQueries({ queryKey: ['meetings'] });
     } catch (err) {
       if (fallbackRoomName) {
-        toast.warning(`${getFriendlyErrorMessage(err)} Opening fallback meeting room...`);
         setActiveRoomName(fallbackRoomName);
         setActiveMeetingId(meetingId);
         setActiveIsHost(Boolean(hostId && hostId === profile?.uid));
@@ -175,15 +190,17 @@ export function MeetingsPage() {
     setActiveIsHost(false);
     setActiveMeetingId(null);
     setVideoServer('p2p');
+    setCallMode('video');
   };
 
   const getEmbedRoomUrl = (roomName: string, isHost: boolean) => {
     const cleanRoom = `StudyHub-${roomName.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const label = encodeURIComponent(profile?.fullName || (isHost ? 'Host' : 'Student'));
+    const videoFlag = callMode === 'video' ? '1' : '0';
     if (videoServer === 'sfu') {
-      return `https://sfu.mirotalk.com/join?room=${cleanRoom}&name=${label}&audio=1&video=1&notify=0`;
+      return `https://sfu.mirotalk.com/join?room=${cleanRoom}&name=${label}&audio=1&video=${videoFlag}&notify=0`;
     }
-    return `https://p2p.mirotalk.com/join/${cleanRoom}?name=${label}&audio=1&video=1&notify=0`;
+    return `https://p2p.mirotalk.com/join/${cleanRoom}?name=${label}&audio=1&video=${videoFlag}&notify=0`;
   };
 
   return (
@@ -307,7 +324,7 @@ export function MeetingsPage() {
                 token={activeToken}
                 serverUrl={import.meta.env.VITE_LIVEKIT_URL}
                 connect
-                video
+                video={callMode === 'video'}
                 audio
                 onConnected={() => {
                   connectedRef.current = true;
@@ -344,6 +361,14 @@ export function MeetingsPage() {
                 <Button
                   size="sm"
                   variant="outline"
+                  onClick={() => setCallMode((prev) => (prev === 'video' ? 'audio' : 'video'))}
+                >
+                  {callMode === 'video' ? <VideoOff className="h-4 w-4" /> : <Video className="h-4 w-4" />}
+                  {callMode === 'video' ? 'Audio Only' : 'Enable Video'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => setVideoServer((prev) => (prev === 'p2p' ? 'sfu' : 'p2p'))}
                 >
                   {videoServer === 'p2p' ? 'Switch to SFU Server' : 'Switch to P2P Server'}
@@ -362,7 +387,7 @@ export function MeetingsPage() {
             </CardHeader>
             <div className="h-[540px] bg-black">
               <iframe
-                key={videoServer}
+                key={`${videoServer}-${callMode}`}
                 title="Live Meeting"
                 src={getEmbedRoomUrl(activeRoomName, activeIsHost)}
                 allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *; speaker-selection *"
@@ -400,17 +425,29 @@ export function MeetingsPage() {
                 </CardHeader>
                 <CardContent className="flex items-center gap-2">
                   {m.status !== 'ended' && (
-                    <Button
-                      size="sm"
-                      className="flex-1"
-                      disabled={joiningId === m.id}
-                      onClick={() => void handleJoin(m.id, m.hostId, m.liveKitRoomName)}
-                    >
-                      {joiningId === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Video className="h-3.5 w-3.5" />}
-                      {m.status === 'scheduled' && (m.hostId === profile?.uid || isAdminRole(role))
-                        ? 'Start Meeting'
-                        : 'Join'}
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        disabled={joiningId === m.id}
+                        onClick={() => void handleJoin(m.id, m.hostId, m.liveKitRoomName, 'video')}
+                      >
+                        {joiningId === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Video className="h-3.5 w-3.5" />}
+                        {m.status === 'scheduled' && (m.hostId === profile?.uid || isAdminRole(role))
+                          ? 'Start Video'
+                          : 'Video'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={joiningId === m.id}
+                        onClick={() => void handleJoin(m.id, m.hostId, m.liveKitRoomName, 'audio')}
+                        title="Fast voice call"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        Voice
+                      </Button>
+                    </>
                   )}
                   {(m.hostId === profile?.uid || role === 'super_admin') && m.status !== 'ended' && (
                     <Button

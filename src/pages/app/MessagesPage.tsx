@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   Ban,
   Bell,
   BellOff,
@@ -12,6 +14,7 @@ import {
   Clock,
   Copy,
   Edit2,
+  FileText,
   Flag,
   Forward,
   GraduationCap,
@@ -109,12 +112,34 @@ const CHAT_EMOJIS = [
 export function MessagesPage() {
   const { profile, role, refreshAuth } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationsLoaded, setConversationsLoaded] = useState(false);
   const [convPrefs, setConvPrefs] = useState<Record<string, ConversationPreference>>({});
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const isNativeAndroid = Capacitor.isNativePlatform();
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    const initial = searchParams.get('chat');
+    return initial || null;
+  });
+  const activeIdRef = useRef<string | null>(activeId);
+  useEffect(() => {
+    activeIdRef.current = activeId;
+    if (isNativeAndroid && activeId) {
+      document.body.dataset.chatThreadOpen = '1';
+    } else {
+      delete document.body.dataset.chatThreadOpen;
+    }
+    return () => {
+      delete document.body.dataset.chatThreadOpen;
+    };
+  }, [activeId, isNativeAndroid]);
+
+  useEffect(() => {
+    const onCloseThread = () => setActiveId(null);
+    window.addEventListener('studyhub-close-chat-thread', onCloseThread);
+    return () => window.removeEventListener('studyhub-close-chat-thread', onCloseThread);
+  }, []);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [incomingReqs, setIncomingReqs] = useState<ChatRequest[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<ChatRequest[]>([]);
@@ -227,11 +252,11 @@ export function MessagesPage() {
     return subscribeToConversations(profile.uid, (items) => {
       setConversations(items);
       setConversationsLoaded(true);
-      if (!activeId && items.length > 0) {
+      if (!isNativeAndroid && !activeIdRef.current && items.length > 0) {
         setActiveId(items[0].id);
       }
     });
-  }, [profile?.uid, activeId]);
+  }, [profile?.uid, isNativeAndroid]);
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -283,23 +308,95 @@ export function MessagesPage() {
     }
   }, [searchParams, minimized]);
 
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file || !file.type.startsWith('image/')) {
+      setFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const handleStartDirectChat = async (recipient: UserProfile) => {
+    if (!profile || recipient.uid === profile.uid) return;
+    const existing = conversations.find(
+      (c) => c.type === 'direct' && c.participantIds.includes(recipient.uid)
+    );
+    if (existing) {
+      setActiveId(existing.id);
+      setChatTab('all');
+      return;
+    }
+    const accepted =
+      incomingReqs.some((r) => r.fromUid === recipient.uid && r.status === 'accepted') ||
+      outgoingReqs.some((r) => r.toUid === recipient.uid && r.status === 'accepted');
+    const check = canMessageUser(profile, recipient, accepted);
+    if (!check.allowed) {
+      toast.info(check.reason ?? 'Send a chat request to start messaging this user.');
+      setChatTab('people');
+      return;
+    }
+    try {
+      const id = await createConversation({
+        type: 'direct',
+        participantIds: [recipient.uid],
+        createdBy: profile.uid,
+        title: recipient.fullName,
+      });
+      setActiveId(id);
+      setChatTab('all');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err));
+    }
+  };
+
+  // Sync ?chat=<id> query param with activeId
+  useEffect(() => {
+    const currentChat = searchParams.get('chat');
+    if (activeId) {
+      if (currentChat !== activeId) {
+        const next = new URLSearchParams(searchParams);
+        next.set('chat', activeId);
+        setSearchParams(next, { replace: true });
+      }
+    } else if (currentChat) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('chat');
+      setSearchParams(next, { replace: true });
+    }
+  }, [activeId, searchParams, setSearchParams]);
+
   // Handle ?with=<uid> deep link from Profiles / Directory
   useEffect(() => {
     const targetUid = searchParams.get('with');
     if (!targetUid || !profile || targetUid === profile.uid || !conversationsLoaded) return;
+
+    const clearWithParam = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('with');
+      setSearchParams(next, { replace: true });
+    };
 
     const existing = conversations.find(
       (c) => c.type === 'direct' && c.participantIds.includes(targetUid)
     );
     if (existing) {
       setActiveId(existing.id);
+      setChatTab('all');
+      clearWithParam();
       return;
     }
 
     (async () => {
       try {
         const snap = await getDoc(doc(requireDb(), 'users', targetUid));
-        if (!snap.exists()) return;
+        if (!snap.exists()) {
+          clearWithParam();
+          return;
+        }
         const recipient = { uid: snap.id, ...snap.data() } as UserProfile;
         const accepted =
           incomingReqs.some((r) => r.fromUid === targetUid && r.status === 'accepted') ||
@@ -308,6 +405,7 @@ export function MessagesPage() {
         if (!check.allowed) {
           toast.info(check.reason ?? 'Send a chat request to start messaging this user.');
           setChatTab('people');
+          clearWithParam();
           return;
         }
         const id = await createConversation({
@@ -317,11 +415,13 @@ export function MessagesPage() {
           title: recipient.fullName,
         });
         setActiveId(id);
+        setChatTab('all');
+        clearWithParam();
       } catch (err) {
         toast.error(getFriendlyErrorMessage(err));
       }
     })();
-  }, [searchParams, profile, conversations, conversationsLoaded, incomingReqs, outgoingReqs]);
+  }, [searchParams, setSearchParams, profile, conversations, conversationsLoaded, incomingReqs, outgoingReqs]);
 
   useEffect(() => {
     isAtBottomRef.current = true;
@@ -548,9 +648,9 @@ export function MessagesPage() {
   const activeConv = conversations.find((c) => c.id === activeId);
   const activeMeta = activeConv ? resolveConversationMeta(activeConv) : null;
 
-  const isHorizontalDock = dock === 'top' || dock === 'bottom';
+  const isHorizontalDock = !isNativeAndroid && (dock === 'top' || dock === 'bottom');
 
-  const effectiveMinimized = minimized && !hoverExpanded;
+  const effectiveMinimized = isNativeAndroid ? false : minimized && !hoverExpanded;
 
   const startSidebarDrag = (e: React.PointerEvent) => {
     if (isHorizontalDock) return;
@@ -583,13 +683,17 @@ export function MessagesPage() {
       className={`flex flex-col rounded-xl border border-border bg-card overflow-hidden transition-all duration-200 ease-out ${
         draggingSidebar ? 'ring-2 ring-primary opacity-90 select-none' : ''
       } ${
-        effectiveMinimized
-          ? isHorizontalDock
-            ? 'h-auto'
-            : 'w-16 sm:w-20 shrink-0'
-          : isHorizontalDock
-            ? 'h-64 shrink-0'
-            : 'w-64 sm:w-72 lg:w-80 xl:w-96 shrink-0'
+        isNativeAndroid
+          ? activeId
+            ? 'hidden'
+            : 'w-full flex-1'
+          : effectiveMinimized
+            ? isHorizontalDock
+              ? 'h-auto'
+              : 'w-16 sm:w-20 shrink-0'
+            : isHorizontalDock
+              ? 'h-64 shrink-0'
+              : 'w-64 sm:w-72 lg:w-80 xl:w-96 shrink-0'
       }`}
     >
       {/* Top Bar: Search + Group + Dock + Minimize */}
@@ -1074,7 +1178,7 @@ export function MessagesPage() {
                         size="sm"
                         variant="outline"
                         className="h-7 text-xs"
-                        onClick={() => navigate(`/app/messages?with=${person.uid}`)}
+                        onClick={() => void handleStartDirectChat(person)}
                       >
                         Message
                       </Button>
@@ -1245,7 +1349,7 @@ export function MessagesPage() {
                         size="sm"
                         variant="outline"
                         className="h-7 text-xs"
-                        onClick={() => navigate(`/app/messages?with=${person.uid}`)}
+                        onClick={() => void handleStartDirectChat(person)}
                       >
                         Message
                       </Button>
@@ -1330,7 +1434,11 @@ export function MessagesPage() {
   }, [activeConv?.typingUsers, profile?.uid, now]);
 
   const threadPanel = (
-    <div className="flex flex-1 min-w-0 min-h-0 flex-col rounded-xl border border-border bg-card overflow-hidden">
+    <div
+      className={`${
+        isNativeAndroid && !activeId ? 'hidden' : 'flex flex-1'
+      } min-w-0 min-h-0 flex-col rounded-xl border border-border bg-card overflow-hidden`}
+    >
       {!activeConv || !activeMeta ? (
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
@@ -1342,40 +1450,54 @@ export function MessagesPage() {
       ) : (
         <>
           <div className="border-b border-border px-4 py-2.5 flex items-center justify-between gap-2">
-            {activeMeta.otherUid ? (
-              <Link to={`/app/users/${activeMeta.otherUid}`} className="flex items-center gap-3 min-w-0 group">
-                <Avatar src={activeMeta.photoURL} name={activeMeta.displayName} size="sm" online={activeMeta.online} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="font-semibold text-sm truncate group-hover:underline">{activeMeta.displayName}</h2>
-                    {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
-                    {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+            <div className="flex items-center gap-2 min-w-0">
+              {isNativeAndroid && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 shrink-0 -ml-1"
+                  aria-label="Back to chats"
+                  onClick={() => setActiveId(null)}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+              )}
+              {activeMeta.otherUid ? (
+                <Link to={`/app/users/${activeMeta.otherUid}`} className="flex items-center gap-3 min-w-0 group">
+                  <Avatar src={activeMeta.photoURL} name={activeMeta.displayName} size="sm" online={activeMeta.online} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="font-semibold text-sm truncate group-hover:underline">{activeMeta.displayName}</h2>
+                      {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
+                      {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {isOtherTyping
+                        ? 'Typing...'
+                        : activeMeta.online
+                          ? 'Online'
+                          : 'Offline'}{' '}
+                      · Click to view profile
+                    </p>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    {isOtherTyping
-                      ? 'Typing...'
-                      : activeMeta.online
-                        ? 'Online'
-                        : 'Offline'}{' '}
-                    · Click to view profile
-                  </p>
-                </div>
-              </Link>
-            ) : (
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-primary shrink-0">
-                  <Users className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="font-semibold text-sm truncate">{activeMeta.displayName}</h2>
-                    {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
-                    {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                </Link>
+              ) : (
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-primary shrink-0">
+                    <Users className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="font-semibold text-sm truncate">{activeMeta.displayName}</h2>
+                      {activePref?.isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
+                      {activePref?.isMuted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">{activeConv.participantIds.length} members</p>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">{activeConv.participantIds.length} members</p>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="flex items-center gap-1 shrink-0">
               <Button
@@ -1986,6 +2108,41 @@ export function MessagesPage() {
                   ))}
                 </div>
               )}
+              {file && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 shadow-sm">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {filePreviewUrl ? (
+                      <img
+                        src={filePreviewUrl}
+                        alt={file.name}
+                        className="h-10 w-10 rounded-lg object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15 text-primary shrink-0">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium truncate">{file.name}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {file.size >= 1024 * 1024
+                          ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+                          : `${Math.max(1, Math.round(file.size / 1024))} KB`}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7 shrink-0"
+                    aria-label="Remove attachment"
+                    onClick={() => setFile(null)}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
               <form
                 onSubmit={(e) => {
                   setShowEmojiPicker(false);
@@ -2021,7 +2178,7 @@ export function MessagesPage() {
                       }
                     }
                   }}
-                  placeholder={recording ? 'Recording voice message...' : file ? `Attached: ${file.name}` : 'Write a message...'}
+                  placeholder={recording ? 'Recording voice message...' : 'Write a message...'}
                 />
                 {!text.trim() && !file ? (
                   <Button

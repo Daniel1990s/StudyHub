@@ -83,6 +83,7 @@ rules_version = '2';
 //
 // Collection: meetings
 // Document ID: {meetingId}
+// Subcollections: participants/{peerUid}, signals/{signalId}
 //
 // Collection: announcements
 // Document ID: {announcementId}
@@ -853,6 +854,33 @@ service cloud.firestore {
         isSchoolAdminFor(schoolId);
 
       allow create, update, delete: if false;
+
+      match /participants/{peerUid} {
+        allow read: if isApprovedAndVerified();
+        allow create, update: if isApprovedAndVerified() &&
+          isOwner(peerUid) &&
+          hasOnlyAllowedFields(['uid', 'name', 'photoURL', 'joinedAt']) &&
+          hasRequiredFields(['uid', 'name', 'joinedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          validStringLength('name', 1, 100) &&
+          request.resource.data.joinedAt is timestamp;
+        allow delete: if isApprovedAndVerified() && (isOwner(peerUid) || isSuperAdmin());
+      }
+
+      match /signals/{signalId} {
+        allow read: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow create: if isApprovedAndVerified() &&
+          request.resource.data.fromUid == request.auth.uid &&
+          hasOnlyAllowedFields(['fromUid', 'toUid', 'type', 'sdp', 'candidate', 'createdAt']) &&
+          hasRequiredFields(['fromUid', 'toUid', 'type', 'createdAt']) &&
+          request.resource.data.type in ['offer', 'answer', 'ice'] &&
+          validStringLength('toUid', 1, 128) &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if false;
+        allow delete: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid || isSuperAdmin());
+      }
     }
 
     // 3. Registration Requests
@@ -1232,6 +1260,33 @@ service cloud.firestore {
       );
 
       allow create, update, delete: if false;
+
+      match /participants/{peerUid} {
+        allow read: if isApprovedAndVerified();
+        allow create, update: if isApprovedAndVerified() &&
+          isOwner(peerUid) &&
+          hasOnlyAllowedFields(['uid', 'name', 'photoURL', 'joinedAt']) &&
+          hasRequiredFields(['uid', 'name', 'joinedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          validStringLength('name', 1, 100) &&
+          request.resource.data.joinedAt is timestamp;
+        allow delete: if isApprovedAndVerified() && (isOwner(peerUid) || isSuperAdmin());
+      }
+
+      match /signals/{signalId} {
+        allow read: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow create: if isApprovedAndVerified() &&
+          request.resource.data.fromUid == request.auth.uid &&
+          hasOnlyAllowedFields(['fromUid', 'toUid', 'type', 'sdp', 'candidate', 'createdAt']) &&
+          hasRequiredFields(['fromUid', 'toUid', 'type', 'createdAt']) &&
+          request.resource.data.type in ['offer', 'answer', 'ice'] &&
+          validStringLength('toUid', 1, 128) &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if false;
+        allow delete: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid || isSuperAdmin());
+      }
     }
 
     // 11. Announcements
@@ -1449,6 +1504,33 @@ service cloud.firestore {
         ('schoolId' in resource.data && 'department' in resource.data && isDepartmentAdminFor(resource.data.schoolId, resource.data.department));
 
       allow create, update, delete: if false;
+
+      match /participants/{peerUid} {
+        allow read: if isApprovedAndVerified();
+        allow create, update: if isApprovedAndVerified() &&
+          isOwner(peerUid) &&
+          hasOnlyAllowedFields(['uid', 'name', 'photoURL', 'joinedAt']) &&
+          hasRequiredFields(['uid', 'name', 'joinedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          validStringLength('name', 1, 100) &&
+          request.resource.data.joinedAt is timestamp;
+        allow delete: if isApprovedAndVerified() && (isOwner(peerUid) || isSuperAdmin());
+      }
+
+      match /signals/{signalId} {
+        allow read: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow create: if isApprovedAndVerified() &&
+          request.resource.data.fromUid == request.auth.uid &&
+          hasOnlyAllowedFields(['fromUid', 'toUid', 'type', 'sdp', 'candidate', 'createdAt']) &&
+          hasRequiredFields(['fromUid', 'toUid', 'type', 'createdAt']) &&
+          request.resource.data.type in ['offer', 'answer', 'ice'] &&
+          validStringLength('toUid', 1, 128) &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if false;
+        allow delete: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid || isSuperAdmin());
+      }
     }
 
     // 16. Platform Settings (Read-only for signed-in users; Cloud Functions only for writes)
@@ -1456,6 +1538,33 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       allow create, update, delete: if false;
+
+      match /participants/{peerUid} {
+        allow read: if isApprovedAndVerified();
+        allow create, update: if isApprovedAndVerified() &&
+          isOwner(peerUid) &&
+          hasOnlyAllowedFields(['uid', 'name', 'photoURL', 'joinedAt']) &&
+          hasRequiredFields(['uid', 'name', 'joinedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          validStringLength('name', 1, 100) &&
+          request.resource.data.joinedAt is timestamp;
+        allow delete: if isApprovedAndVerified() && (isOwner(peerUid) || isSuperAdmin());
+      }
+
+      match /signals/{signalId} {
+        allow read: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+        allow create: if isApprovedAndVerified() &&
+          request.resource.data.fromUid == request.auth.uid &&
+          hasOnlyAllowedFields(['fromUid', 'toUid', 'type', 'sdp', 'candidate', 'createdAt']) &&
+          hasRequiredFields(['fromUid', 'toUid', 'type', 'createdAt']) &&
+          request.resource.data.type in ['offer', 'answer', 'ice'] &&
+          validStringLength('toUid', 1, 128) &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if false;
+        allow delete: if isApprovedAndVerified() &&
+          (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid || isSuperAdmin());
+      }
     }
 
     // 16. Security Question Recovery & Recovery Sessions (Admin SDK only)

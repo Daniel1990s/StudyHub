@@ -188,6 +188,10 @@ export function App() {
           window.dispatchEvent(new CustomEvent('studyhub-close-drawer'));
           return;
         }
+        if (document.body.dataset.chatThreadOpen === '1') {
+          window.dispatchEvent(new CustomEvent('studyhub-close-chat-thread'));
+          return;
+        }
         if (canGoBack) {
           window.history.back();
         } else {
